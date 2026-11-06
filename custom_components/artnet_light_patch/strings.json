@@ -61,10 +61,14 @@
           "red": "Red channel",
           "green": "Green channel",
           "blue": "Blue channel",
-          "color_mode": "Color mode channel"
+          "color_mode": "Color mode channel",
+          "hue": "H (Hue) channel",
+          "saturation": "S (Saturation) channel",
+          "lightness": "L (Lightness) channel"
         },
         "data_description": {
-          "color_mode": "Use when patching both CCT and RGB. Incoming levels 0–127 select CCT and 128–255 select RGB."
+          "color_mode": "Required when patching more than one color mode. The order is CCT, RGB, HSL, skipping unpatched modes. The splits are 128 for two modes, or 86 and 171 for three.",
+          "lightness": "All HSL values are 0–255. L at 0 turns the light off. An optional Dimmer channel sets brightness directly."
         }
       },
       "patch_details": {
@@ -78,15 +82,19 @@
           "red": "Red channel",
           "green": "Green channel",
           "blue": "Blue channel",
-          "color_mode": "Color mode channel"
+          "color_mode": "Color mode channel",
+          "hue": "H (Hue) channel",
+          "saturation": "S (Saturation) channel",
+          "lightness": "L (Lightness) channel"
         },
         "data_description": {
-          "color_mode": "Use when patching both CCT and RGB. Incoming levels 0–127 select CCT and 128–255 select RGB."
+          "color_mode": "Required when patching more than one color mode. The order is CCT, RGB, HSL, skipping unpatched modes. The splits are 128 for two modes, or 86 and 171 for three.",
+          "lightness": "All HSL values are 0–255. L at 0 turns the light off. An optional Dimmer channel sets brightness directly."
         }
       },
       "channel_map": {
         "title": "DMX channel map",
-        "description": "| Universe | Light or light group | DMX channel assignments |\n| --- | --- | --- |\n{rows}\n\nDimmer controls brightness. CCT runs from warm (0) to cool (255). R, G and B are red, green and blue. Color mode selects CCT at 0–127 and RGB at 128–255.",
+        "description": "| Universe | Light or light group | DMX channel assignments |\n| --- | --- | --- |\n{rows}\n\nDimmer controls brightness. CCT runs from warm (0) to cool (255). R, G and B are red, green and blue. H, S, and L are hue, saturation, and lightness. Each accepts 0–255.",
         "menu_options": {
           "init": "Back"
         }
@@ -108,9 +116,11 @@
       "no_rgb": "The light must support color control.",
       "empty_patch": "Assign at least one parameter channel.",
       "incomplete_rgb": "Assign separate red, green, and blue channels to control RGB.",
-      "mode_required": "Assign a color mode channel when using both CCT and RGB.",
-      "mode_unused": "Assign both CCT and RGB before adding a color mode channel.",
-      "duplicate_channel": "Another parameter of this light already uses this channel."
+      "mode_required": "Assign a color mode channel when using more than one color mode.",
+      "mode_unused": "Assign at least two color modes before adding a color mode channel.",
+      "duplicate_channel": "Another parameter of this light already uses this channel.",
+      "incomplete_hsl": "Assign separate H, S, and L channels to control HSL.",
+      "no_hsl": "HSL requires a color-capable light."
     }
   },
   "entity": {

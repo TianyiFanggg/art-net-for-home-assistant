@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Self
 
-from .const import LEGACY_PROFILES
+from .const import COLOR_PARAMETERS, LEGACY_PROFILES
 
 
 def decode_dmx(packet: bytes) -> tuple[int, int, bytes] | None:
@@ -29,9 +29,19 @@ class LightValues:
     brightness: int | None
     cct: int | None = None
     rgb: tuple[int, int, int] | None = None
+    hs: tuple[float, float] | None = None
 
 
 OFF = LightValues(brightness=0)
+
+
+def color_modes(channels: Mapping[str, int]) -> tuple[str, ...]:
+    """List the configured color modes in channel selector order."""
+    return tuple(
+        mode
+        for mode, parameters in COLOR_PARAMETERS.items()
+        if parameters[0] in channels
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,9 +74,23 @@ class Patch:
         brightness = level.get("dimmer")
         if brightness == 0:
             return OFF
-        if "red" in level and level.get("color_mode", 255) >= 128:
+
+        modes = color_modes(self.channels)
+        mode = modes[level.get("color_mode", 0) * len(modes) // 256] if modes else None
+        if mode == "RGB":
             rgb = (level["red"], level["green"], level["blue"])
             if not any(rgb):
                 return OFF if brightness is not None else None
             return LightValues(brightness, rgb=rgb)
+        if mode == "HSL":
+            if level["lightness"] == 0:
+                return OFF
+            hue = (level["hue"] * 360 / 255) % 360
+            lightness = level["lightness"] / 255
+            chroma = (1 - abs(2 * lightness - 1)) * level["saturation"] / 255
+            value = lightness + chroma / 2
+            # HA accepts HSV hue/saturation. A patched dimmer supplies V separately.
+            if brightness is None:
+                brightness = round(value * 255)
+            return LightValues(brightness, hs=(hue, min(100, 100 * chroma / value)))
         return LightValues(brightness, cct=level.get("cct"))

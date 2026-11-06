@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import asdict
 from ipaddress import IPv4Address
+from math import ceil
 
 import voluptuous as vol
 from homeassistant import config_entries
@@ -11,11 +12,12 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .artnet import Patch
+from .artnet import Patch, color_modes
 from .const import (
     CHANNEL_LABELS,
     DEFAULT_RATE,
     DOMAIN,
+    HSL_PARAMETERS,
     LEGACY_PROFILES,
     NAME,
     RGB_PARAMETERS,
@@ -159,6 +161,14 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
                     patch.channels.items(), key=lambda entry: entry[1]
                 )
             )
+            if "color_mode" in patch.channels:
+                modes = color_modes(patch.channels)
+                boundaries = [ceil(256 * i / len(modes)) for i in range(len(modes) + 1)]
+                ranges = " / ".join(
+                    f"{boundaries[i]}–{boundaries[i + 1] - 1} {mode}"
+                    for i, mode in enumerate(modes)
+                )
+                channels += f" ({ranges})"
             rows.append(f"| {patch.universe} | {label} | {channels} |")
         return self.async_show_menu(
             step_id="channel_map",
@@ -336,7 +346,10 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
         rgb = channels.keys() & set(RGB_PARAMETERS)
         if rgb and len(rgb) != len(RGB_PARAMETERS):
             return {"base": "incomplete_rgb"}
-        mixed = bool(rgb) and "cct" in channels
+        hsl = channels.keys() & set(HSL_PARAMETERS)
+        if hsl and len(hsl) != len(HSL_PARAMETERS):
+            return {"base": "incomplete_hsl"}
+        mixed = len(color_modes(channels)) > 1
         if mixed and "color_mode" not in channels:
             return {"color_mode": "mode_required"}
         if "color_mode" in channels and not mixed:
@@ -379,4 +392,6 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
             return {"cct": "no_cct"}
         if rgb and not (modes & RGB_MODES):
             return {"base": "no_rgb"}
+        if hsl and not (modes & RGB_MODES):
+            return {"base": "no_hsl"}
         return {}

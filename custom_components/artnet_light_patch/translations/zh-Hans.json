@@ -61,10 +61,14 @@
           "red": "红色通道",
           "green": "绿色通道",
           "blue": "蓝色通道",
-          "color_mode": "颜色模式切换通道"
+          "color_mode": "颜色模式切换通道",
+          "hue": "H 色相通道",
+          "saturation": "S 饱和度通道",
+          "lightness": "L 明度通道"
         },
         "data_description": {
-          "color_mode": "同时分配色温和 RGB 时使用。收到 0–127 走色温，128–255 走 RGB。"
+          "color_mode": "同时分配多个颜色模式时使用。依次为 CCT、RGB、HSL 中已分配的模式。两种模式从 128 切换，三种从 86、171 切换。",
+          "lightness": "H、S、L 的输入都是 0–255。L 为 0 时熄灯。可选独立亮度通道以直接控制亮度。"
         }
       },
       "patch_details": {
@@ -78,15 +82,19 @@
           "red": "红色通道",
           "green": "绿色通道",
           "blue": "蓝色通道",
-          "color_mode": "颜色模式切换通道"
+          "color_mode": "颜色模式切换通道",
+          "hue": "H 色相通道",
+          "saturation": "S 饱和度通道",
+          "lightness": "L 明度通道"
         },
         "data_description": {
-          "color_mode": "同时分配色温和 RGB 时使用。收到 0–127 走色温，128–255 走 RGB。"
+          "color_mode": "同时分配多个颜色模式时使用。依次为 CCT、RGB、HSL 中已分配的模式。两种模式从 128 切换，三种从 86、171 切换。",
+          "lightness": "H、S、L 的输入都是 0–255。L 为 0 时熄灯。可选独立亮度通道以直接控制亮度。"
         }
       },
       "channel_map": {
         "title": "DMX 通道表",
-        "description": "| Universe | 灯或灯组 | DMX 通道及用途 |\n| --- | --- | --- |\n{rows}\n\nDimmer 是亮度。CCT 是色温（0 最暖，255 最冷）。R、G、B 是红、绿、蓝。 Color mode 在 0–127 选色温，128–255 选 RGB。",
+        "description": "| Universe | 灯或灯组 | DMX 通道及用途 |\n| --- | --- | --- |\n{rows}\n\nDimmer 是亮度。CCT 是色温（0 最暖，255 最冷）。R、G、B 是红、绿、蓝。 H、S、L 分别是色相、饱和度、明度，输入均为 0–255。",
         "menu_options": {
           "init": "返回"
         }
@@ -108,9 +116,11 @@
       "no_rgb": "该灯具需要支持颜色控制。",
       "empty_patch": "请至少分配一个参数通道。",
       "incomplete_rgb": "使用 RGB 时，请分别分配红、绿、蓝三个通道。",
-      "mode_required": "同时控制色温和 RGB 时，请分配颜色模式通道。",
-      "mode_unused": "同时分配色温和 RGB 时才需要颜色模式通道。",
-      "duplicate_channel": "此通道已用于本灯具的另一个参数。"
+      "mode_required": "同时使用多种颜色模式时，请分配颜色模式通道。",
+      "mode_unused": "至少分配两种颜色模式后，才需要颜色模式通道。",
+      "duplicate_channel": "此通道已用于本灯具的另一个参数。",
+      "incomplete_hsl": "使用 HSL 时，请分别分配 H、S、L 三个通道。",
+      "no_hsl": "该灯具需要支持颜色控制才能使用 HSL。"
     }
   },
   "entity": {

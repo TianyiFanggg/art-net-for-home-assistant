@@ -7,12 +7,21 @@ DEFAULT_RATE = 5
 SIGNAL_TIMEOUT = 3.0
 MAX_IN_FLIGHT = 8
 RGB_PARAMETERS = ("red", "green", "blue")
+HSL_PARAMETERS = ("hue", "saturation", "lightness")
+COLOR_PARAMETERS = {
+    "CCT": ("cct",),
+    "RGB": RGB_PARAMETERS,
+    "HSL": HSL_PARAMETERS,
+}
 CHANNEL_LABELS = {
     "dimmer": "Dimmer",
     "cct": "CCT",
     "red": "R",
     "green": "G",
     "blue": "B",
+    "hue": "H (Hue)",
+    "saturation": "S (Saturation)",
+    "lightness": "L (Lightness)",
     "color_mode": "Color mode",
 }
 LEGACY_PROFILES = {

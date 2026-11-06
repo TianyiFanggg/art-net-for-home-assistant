@@ -283,4 +283,6 @@ def light_command(state: State, values: LightValues) -> tuple[str, dict]:
         data["rgb_color"] = tuple(
             round(component * 255 / peak) for component in values.rgb
         )
+    elif values.hs is not None:
+        data["hs_color"] = values.hs
     return "turn_on", data
