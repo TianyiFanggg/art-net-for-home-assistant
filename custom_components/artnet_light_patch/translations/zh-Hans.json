@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加 Art-Net Light Patch",
+        "description": "在 UDP 6454 接收 ArtDmx。已有配置时，可以先停用旧集成，再选择导入 Patch。添加后用「配置」管理通道。",
+        "data": {
+          "import_source": "导入旧 Patch（可选）"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "已配置 Art-Net Light Patch。"
+    },
+    "error": {
+      "disable_import_source": "请先在「设备与服务」停用旧集成，释放 UDP 6454。",
+      "import_source_missing": "原来的 Patch 已不可用。请重新打开添加集成。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Art-Net Light Patch",
+        "description": "为 Home Assistant 中已有的灯和灯组分配 DMX 地址。",
+        "menu_options": {
+          "channel_map": "查看通道表",
+          "add_patch": "添加 Patch",
+          "edit_patch": "编辑 Patch",
+          "remove_patch": "删除 Patch",
+          "receiver": "接收设置"
+        }
+      },
+      "receiver": {
+        "title": "接收设置",
+        "description": "接收一个发送端。留空时，锁定第一个有信号的发送端，直到该信号超时。",
+        "data": {
+          "sender_ip": "发送端 IPv4 地址",
+          "rate": "每盏灯每秒更新上限"
+        }
+      },
+      "edit_patch": {
+        "title": "选择要编辑的 Patch",
+        "data": {
+          "entity_id": "Patch"
+        }
+      },
+      "remove_patch": {
+        "title": "删除 Patch",
+        "data": {
+          "entity_id": "Patch"
+        }
+      },
+      "add_patch": {
+        "title": "添加 Patch",
+        "description": "给需要控制的参数分别填写 DMX 通道 1–512，0 或留空表示未分配。",
+        "data": {
+          "entity_id": "灯或灯组",
+          "universe": "Art-Net Universe（从 0 开始）",
+          "dimmer": "亮度通道",
+          "cct": "色温通道",
+          "red": "红色通道",
+          "green": "绿色通道",
+          "blue": "蓝色通道",
+          "color_mode": "颜色模式切换通道"
+        },
+        "data_description": {
+          "color_mode": "同时分配色温和 RGB 时使用。收到 0–127 走色温，128–255 走 RGB。"
+        }
+      },
+      "patch_details": {
+        "title": "编辑 Patch",
+        "description": "给需要控制的参数分别填写 DMX 通道 1–512，0 或留空表示未分配。",
+        "data": {
+          "entity_id": "灯或灯组",
+          "universe": "Art-Net Universe（从 0 开始）",
+          "dimmer": "亮度通道",
+          "cct": "色温通道",
+          "red": "红色通道",
+          "green": "绿色通道",
+          "blue": "蓝色通道",
+          "color_mode": "颜色模式切换通道"
+        },
+        "data_description": {
+          "color_mode": "同时分配色温和 RGB 时使用。收到 0–127 走色温，128–255 走 RGB。"
+        }
+      },
+      "channel_map": {
+        "title": "DMX 通道表",
+        "description": "| Universe | 灯或灯组 | DMX 通道及用途 |\n| --- | --- | --- |\n{rows}\n\nDimmer 是亮度。CCT 是色温（0 最暖，255 最冷）。R、G、B 是红、绿、蓝。 Color mode 在 0–127 选色温，128–255 选 RGB。",
+        "menu_options": {
+          "init": "返回"
+        }
+      }
+    },
+    "abort": {
+      "patch_missing": "该 Patch 已不存在。重新打开「配置」可刷新列表。"
+    },
+    "error": {
+      "invalid_ip": "请输入有效的 IPv4 地址。",
+      "invalid_rate": "请输入 1 到 10 的整数。",
+      "invalid_universe": "请输入 0 到 32767 的整数。",
+      "invalid_address": "请输入 1 到 512 的整数。",
+      "duplicate": "该灯具已有 Patch。",
+      "overlap": "同一 Universe 上的另一个 Patch 已占用此通道。",
+      "unavailable": "灯具需要在线才能检查支持的功能。",
+      "no_dimmer": "该灯具需要支持亮度控制。",
+      "no_cct": "该灯具需要支持色温并提供 Kelvin 范围。",
+      "no_rgb": "该灯具需要支持颜色控制。",
+      "empty_patch": "请至少分配一个参数通道。",
+      "incomplete_rgb": "使用 RGB 时，请分别分配红、绿、蓝三个通道。",
+      "mode_required": "同时控制色温和 RGB 时，请分配颜色模式通道。",
+      "mode_unused": "同时分配色温和 RGB 时才需要颜色模式通道。",
+      "duplicate_channel": "此通道已用于本灯具的另一个参数。"
+    }
+  },
+  "entity": {
+    "switch": {
+      "enabled": {
+        "name": "Art-Net 接管"
+      },
+      "blackout": {
+        "name": "全灭"
+      }
+    },
+    "binary_sensor": {
+      "signal": {
+        "name": "Art-Net 信号"
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "domain": "artnet_light_patch",
+  "name": "Art-Net Light Patch",
+  "codeowners": ["@TianyiFanggg"],
+  "config_flow": true,
+  "dependencies": ["light"],
+  "documentation": "https://github.com/TianyiFanggg/ha-artnet-light-patch",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/TianyiFanggg/ha-artnet-light-patch/issues",
+  "version": "0.2.0"
+}

@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Art-Net Light Patch",
+        "description": "Listen for ArtDmx on UDP 6454. To bring over previous patches, disable the previous integration and select it below. Use Configure to manage channels after setup.",
+        "data": {
+          "import_source": "Import previous patches (optional)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Art-Net Light Patch is already configured."
+    },
+    "error": {
+      "disable_import_source": "Disable the previous integration in Devices & services to free UDP port 6454.",
+      "import_source_missing": "The previous patch is unavailable. Reopen Add integration."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Art-Net Light Patch",
+        "description": "Patch existing Home Assistant lights and light groups.",
+        "menu_options": {
+          "channel_map": "View channel map",
+          "add_patch": "Add patch",
+          "edit_patch": "Edit patch",
+          "remove_patch": "Remove patch",
+          "receiver": "Receiver settings"
+        }
+      },
+      "receiver": {
+        "title": "Receiver settings",
+        "description": "Use a single sender. If its IPv4 address is left blank, the first active sender takes control until its signal times out.",
+        "data": {
+          "sender_ip": "Sender IPv4 address",
+          "rate": "Updates per light per second"
+        }
+      },
+      "edit_patch": {
+        "title": "Select a patch to edit",
+        "data": {
+          "entity_id": "Patch"
+        }
+      },
+      "remove_patch": {
+        "title": "Remove a patch",
+        "data": {
+          "entity_id": "Patch"
+        }
+      },
+      "add_patch": {
+        "title": "Add patch",
+        "description": "Assign a DMX channel from 1 to 512 to each parameter you want to control. Use 0 or leave a field blank to skip it.",
+        "data": {
+          "entity_id": "Light or light group",
+          "universe": "Art-Net universe (zero-based)",
+          "dimmer": "Dimmer channel",
+          "cct": "Color temperature channel",
+          "red": "Red channel",
+          "green": "Green channel",
+          "blue": "Blue channel",
+          "color_mode": "Color mode channel"
+        },
+        "data_description": {
+          "color_mode": "Use when patching both CCT and RGB. Incoming levels 0–127 select CCT and 128–255 select RGB."
+        }
+      },
+      "patch_details": {
+        "title": "Edit patch",
+        "description": "Assign a DMX channel from 1 to 512 to each parameter you want to control. Use 0 or leave a field blank to skip it.",
+        "data": {
+          "entity_id": "Light or light group",
+          "universe": "Art-Net universe (zero-based)",
+          "dimmer": "Dimmer channel",
+          "cct": "Color temperature channel",
+          "red": "Red channel",
+          "green": "Green channel",
+          "blue": "Blue channel",
+          "color_mode": "Color mode channel"
+        },
+        "data_description": {
+          "color_mode": "Use when patching both CCT and RGB. Incoming levels 0–127 select CCT and 128–255 select RGB."
+        }
+      },
+      "channel_map": {
+        "title": "DMX channel map",
+        "description": "| Universe | Light or light group | DMX channel assignments |\n| --- | --- | --- |\n{rows}\n\nDimmer controls brightness. CCT runs from warm (0) to cool (255). R, G and B are red, green and blue. Color mode selects CCT at 0–127 and RGB at 128–255.",
+        "menu_options": {
+          "init": "Back"
+        }
+      }
+    },
+    "abort": {
+      "patch_missing": "The patch no longer exists. Reopen Configure to refresh the list."
+    },
+    "error": {
+      "invalid_ip": "Enter a valid IPv4 address.",
+      "invalid_rate": "Enter a whole number from 1 to 10.",
+      "invalid_universe": "Enter a whole number from 0 to 32767.",
+      "invalid_address": "Enter a whole number from 1 to 512.",
+      "duplicate": "This light already has a patch.",
+      "overlap": "Another patch on this universe already uses this channel.",
+      "unavailable": "The light must be available to check its capabilities.",
+      "no_dimmer": "The light must support brightness control.",
+      "no_cct": "The light must expose color temperature and its Kelvin range.",
+      "no_rgb": "The light must support color control.",
+      "empty_patch": "Assign at least one parameter channel.",
+      "incomplete_rgb": "Assign separate red, green, and blue channels to control RGB.",
+      "mode_required": "Assign a color mode channel when using both CCT and RGB.",
+      "mode_unused": "Assign both CCT and RGB before adding a color mode channel.",
+      "duplicate_channel": "Another parameter of this light already uses this channel."
+    }
+  },
+  "entity": {
+    "switch": {
+      "enabled": {
+        "name": "Art-Net Enable"
+      },
+      "blackout": {
+        "name": "Blackout"
+      }
+    },
+    "binary_sensor": {
+      "signal": {
+        "name": "Art-Net Signal"
+      }
+    }
+  }
+}
