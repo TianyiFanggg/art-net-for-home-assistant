@@ -11,7 +11,7 @@ from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .artnet import OFF, LightValues, Patch, decode_dmx
+from .artnet import OFF, LightValues, Patch, decode_dmx, load_patches
 from .const import DEFAULT_RATE, DOMAIN, MAX_IN_FLIGHT, PORT, SIGNAL_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
     @callback
     def async_update_options(self, options: Mapping) -> None:
         """Apply saved patches and receiver settings on the HA event loop."""
-        patches = [Patch.from_data(data) for data in options.get("patches", [])]
+        patches = load_patches(options.get("patches", []))
         self._by_universe: dict[int, list[Patch]] = {}
         for patch in patches:
             self._by_universe.setdefault(patch.universe, []).append(patch)
@@ -276,13 +276,6 @@ def light_command(state: State, values: LightValues) -> tuple[str, dict]:
         low = state.attributes["min_color_temp_kelvin"]
         high = state.attributes["max_color_temp_kelvin"]
         data["color_temp_kelvin"] = round(low + (high - low) * values.cct / 255)
-    elif values.rgb is not None:
-        peak = max(values.rgb)
-        if brightness is not None:
-            data["brightness"] = max(1, round(brightness * peak / 255))
-        data["rgb_color"] = tuple(
-            round(component * 255 / peak) for component in values.rgb
-        )
     elif values.hs is not None:
         data["hs_color"] = values.hs
     return "turn_on", data

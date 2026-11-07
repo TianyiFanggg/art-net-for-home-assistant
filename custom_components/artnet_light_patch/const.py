@@ -6,19 +6,11 @@ PORT = 6454
 DEFAULT_RATE = 5
 SIGNAL_TIMEOUT = 3.0
 MAX_IN_FLIGHT = 8
-RGB_PARAMETERS = ("red", "green", "blue")
 HSL_PARAMETERS = ("hue", "saturation", "lightness")
-COLOR_PARAMETERS = {
-    "CCT": ("cct",),
-    "RGB": RGB_PARAMETERS,
-    "HSL": HSL_PARAMETERS,
-}
+HSL_MODE_MIN = 128
 CHANNEL_LABELS = {
     "dimmer": "Dimmer",
     "cct": "CCT",
-    "red": "R",
-    "green": "G",
-    "blue": "B",
     "hue": "H (Hue)",
     "saturation": "S (Saturation)",
     "lightness": "L (Lightness)",
@@ -27,5 +19,5 @@ CHANNEL_LABELS = {
 LEGACY_PROFILES = {
     "dimmer": ("dimmer",),
     "cct": ("dimmer", "cct"),
-    "rgb": ("dimmer", *RGB_PARAMETERS),
+    "rgb": ("dimmer", "red", "green", "blue"),
 }

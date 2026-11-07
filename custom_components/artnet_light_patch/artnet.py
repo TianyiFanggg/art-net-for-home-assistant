@@ -1,10 +1,10 @@
 """ArtDmx packet decoding and fixture patches."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Self
 
-from .const import COLOR_PARAMETERS, LEGACY_PROFILES
+from .const import CHANNEL_LABELS, HSL_MODE_MIN, LEGACY_PROFILES
 
 
 def decode_dmx(packet: bytes) -> tuple[int, int, bytes] | None:
@@ -28,20 +28,10 @@ class LightValues:
 
     brightness: int | None
     cct: int | None = None
-    rgb: tuple[int, int, int] | None = None
     hs: tuple[float, float] | None = None
 
 
 OFF = LightValues(brightness=0)
-
-
-def color_modes(channels: Mapping[str, int]) -> tuple[str, ...]:
-    """List the configured color modes in channel selector order."""
-    return tuple(
-        mode
-        for mode, parameters in COLOR_PARAMETERS.items()
-        if parameters[0] in channels
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,15 +43,23 @@ class Patch:
     channels: dict[str, int]
 
     @classmethod
-    def from_data(cls, data: Mapping) -> Self:
-        """Read manual assignments and patches saved by earlier versions."""
+    def from_data(cls, data: Mapping) -> Self | None:
+        """Keep supported assignments when reading a current or legacy patch."""
         if "channels" in data:
-            return cls(data["entity_id"], data["universe"], dict(data["channels"]))
+            saved_channels = data["channels"]
+        else:
+            saved_channels = {
+                parameter: data["address"] + offset
+                for offset, parameter in enumerate(LEGACY_PROFILES[data["profile"]])
+            }
         channels = {
-            parameter: data["address"] + offset
-            for offset, parameter in enumerate(LEGACY_PROFILES[data["profile"]])
+            parameter: address
+            for parameter, address in saved_channels.items()
+            if parameter in CHANNEL_LABELS
         }
-        return cls(data["entity_id"], data["universe"], channels)
+        if "cct" not in channels or "hue" not in channels:
+            channels.pop("color_mode", None)
+        return cls(data["entity_id"], data["universe"], channels) if channels else None
 
     def values(self, slots: bytes) -> LightValues | None:
         """Extract the assigned channels, honoring the color mode switch."""
@@ -75,21 +73,12 @@ class Patch:
         if brightness == 0:
             return OFF
 
-        modes = color_modes(self.channels)
-        mode = modes[level.get("color_mode", 0) * len(modes) // 256] if modes else None
-        mode_has_dimmer = "color_mode" in level and brightness is not None
-        if mode == "RGB":
-            rgb = (level["red"], level["green"], level["blue"])
-            if not any(rgb):
-                # Until RGB has a color, keep the existing look at the dimmer level.
-                if mode_has_dimmer:
-                    return LightValues(brightness)
-                return OFF if brightness is not None else None
-            return LightValues(brightness, rgb=rgb)
-        if mode == "HSL":
+        if "hue" in level and (
+            "cct" not in level or level.get("color_mode", 0) >= HSL_MODE_MIN
+        ):
             lightness = level["lightness"] / 255
             if lightness == 0:
-                if not mode_has_dimmer:
+                if "color_mode" not in level or brightness is None:
                     return OFF
                 # Use mid-lightness so H and S still work before L is raised.
                 lightness = 0.5
@@ -101,3 +90,8 @@ class Patch:
                 brightness = round(value * 255)
             return LightValues(brightness, hs=(hue, min(100, 100 * chroma / value)))
         return LightValues(brightness, cct=level.get("cct"))
+
+
+def load_patches(saved: Iterable[Mapping]) -> list[Patch]:
+    """Read the patches that still have at least one supported assignment."""
+    return [patch for data in saved if (patch := Patch.from_data(data)) is not None]

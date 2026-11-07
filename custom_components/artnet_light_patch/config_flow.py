@@ -4,7 +4,6 @@ import re
 from collections.abc import Mapping
 from dataclasses import asdict
 from ipaddress import IPv4Address
-from math import ceil
 
 import voluptuous as vol
 from homeassistant import config_entries
@@ -12,18 +11,18 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .artnet import Patch, color_modes
+from .artnet import Patch, load_patches
 from .const import (
     CHANNEL_LABELS,
     DEFAULT_RATE,
     DOMAIN,
+    HSL_MODE_MIN,
     HSL_PARAMETERS,
     LEGACY_PROFILES,
     NAME,
-    RGB_PARAMETERS,
 )
 
-RGB_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
+COLOR_CAPABLE_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 LEGACY_PATCH_KEYS = {"entity_id", "universe", "address", "profile"}
 
 
@@ -58,7 +57,7 @@ class ArtNetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if key in source.options
                 }
                 options["patches"] = [
-                    asdict(Patch.from_data(data)) for data in source.options["patches"]
+                    asdict(patch) for patch in load_patches(source.options["patches"])
                 ]
                 return self.async_create_entry(title=NAME, data={}, options=options)
 
@@ -115,10 +114,7 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
 
     @property
     def _patches(self) -> list[Patch]:
-        patches = [
-            Patch.from_data(data)
-            for data in self.config_entry.options.get("patches", [])
-        ]
+        patches = load_patches(self.config_entry.options.get("patches", []))
         return sorted(
             patches, key=lambda patch: (patch.universe, min(patch.channels.values()))
         )
@@ -162,13 +158,7 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
                 )
             )
             if "color_mode" in patch.channels:
-                modes = color_modes(patch.channels)
-                boundaries = [ceil(256 * i / len(modes)) for i in range(len(modes) + 1)]
-                ranges = " / ".join(
-                    f"{boundaries[i]}–{boundaries[i + 1] - 1} {mode}"
-                    for i, mode in enumerate(modes)
-                )
-                channels += f" ({ranges})"
+                channels += f" (0–{HSL_MODE_MIN - 1} CCT / {HSL_MODE_MIN}–255 HSL)"
             rows.append(f"| {patch.universe} | {label} | {channels} |")
         return self.async_show_menu(
             step_id="channel_map",
@@ -343,13 +333,10 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
             return errors
         if not channels:
             return {"base": "empty_patch"}
-        rgb = channels.keys() & set(RGB_PARAMETERS)
-        if rgb and len(rgb) != len(RGB_PARAMETERS):
-            return {"base": "incomplete_rgb"}
         hsl = channels.keys() & set(HSL_PARAMETERS)
         if hsl and len(hsl) != len(HSL_PARAMETERS):
             return {"base": "incomplete_hsl"}
-        mixed = len(color_modes(channels)) > 1
+        mixed = "cct" in channels and bool(hsl)
         if mixed and "color_mode" not in channels:
             return {"color_mode": "mode_required"}
         if "color_mode" in channels and not mixed:
@@ -378,8 +365,6 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
             or not state.attributes.get("max_color_temp_kelvin")
         ):
             return {"cct": "no_cct"}
-        if rgb and not (modes & RGB_MODES):
-            return {"base": "no_rgb"}
-        if hsl and not (modes & RGB_MODES):
+        if hsl and not (modes & COLOR_CAPABLE_MODES):
             return {"base": "no_hsl"}
         return {}
