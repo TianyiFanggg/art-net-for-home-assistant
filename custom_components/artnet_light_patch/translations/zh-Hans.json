@@ -109,7 +109,6 @@
       "invalid_universe": "请输入 0 到 32767 的整数。",
       "invalid_address": "请输入 1 到 512 的整数。",
       "duplicate": "该灯具已有 Patch。",
-      "overlap": "同一 Universe 上的另一个 Patch 已占用此通道。",
       "unavailable": "灯具需要在线才能检查支持的功能。",
       "no_dimmer": "该灯具需要支持亮度控制。",
       "no_cct": "该灯具需要支持色温并提供 Kelvin 范围。",

@@ -365,18 +365,6 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
         others = [p for p in patches if p.entity_id != self._editing]
         if any(p.entity_id == data["entity_id"] for p in others):
             return {"entity_id": "duplicate"}
-        taken = {
-            channel
-            for patch in others
-            if patch.universe == data["universe"]
-            for channel in patch.channels.values()
-        }
-        if errors := {
-            parameter: "overlap"
-            for parameter, channel in channels.items()
-            if channel in taken
-        }:
-            return errors
 
         state = self.hass.states.get(data["entity_id"])
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):

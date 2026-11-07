@@ -109,7 +109,6 @@
       "invalid_universe": "Enter a whole number from 0 to 32767.",
       "invalid_address": "Enter a whole number from 1 to 512.",
       "duplicate": "This light already has a patch.",
-      "overlap": "Another patch on this universe already uses this channel.",
       "unavailable": "The light must be available to check its capabilities.",
       "no_dimmer": "The light must support brightness control.",
       "no_cct": "The light must expose color temperature and its Kelvin range.",
