@@ -77,16 +77,23 @@ class Patch:
 
         modes = color_modes(self.channels)
         mode = modes[level.get("color_mode", 0) * len(modes) // 256] if modes else None
+        mode_has_dimmer = "color_mode" in level and brightness is not None
         if mode == "RGB":
             rgb = (level["red"], level["green"], level["blue"])
             if not any(rgb):
+                # Until RGB has a color, keep the existing look at the dimmer level.
+                if mode_has_dimmer:
+                    return LightValues(brightness)
                 return OFF if brightness is not None else None
             return LightValues(brightness, rgb=rgb)
         if mode == "HSL":
-            if level["lightness"] == 0:
-                return OFF
-            hue = (level["hue"] * 360 / 255) % 360
             lightness = level["lightness"] / 255
+            if lightness == 0:
+                if not mode_has_dimmer:
+                    return OFF
+                # Use mid-lightness so H and S still work before L is raised.
+                lightness = 0.5
+            hue = (level["hue"] * 360 / 255) % 360
             chroma = (1 - abs(2 * lightness - 1)) * level["saturation"] / 255
             value = lightness + chroma / 2
             # HA accepts HSV hue/saturation. A patched dimmer supplies V separately.
