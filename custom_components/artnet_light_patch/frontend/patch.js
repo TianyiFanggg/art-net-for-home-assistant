@@ -33,6 +33,51 @@ function patchText(fixture) {
     .map(([key, address]) => PARAMETERS[key] + " CH " + address).join(" · ");
 }
 
+let selectorLoader;
+async function ensureHASelectors() {
+  if (customElements.get("ha-selector")) return;
+  if (!selectorLoader) {
+    selectorLoader = (async () => {
+      // A direct visit to a custom panel can precede the dashboard's lazy load.
+      if (!window.loadCardHelpers) {
+        const resolver = document.createElement("partial-panel-resolver");
+        const routes = resolver._getRoutes?.({
+          lovelace: {component_name: "lovelace", url_path: "lovelace"},
+        });
+        if (!routes?.routes?.lovelace?.load) throw new Error("Home Assistant's selector loader is unavailable. Refresh the page and try again.");
+        await routes.routes.lovelace.load();
+      }
+      const helpers = await window.loadCardHelpers();
+      const card = helpers.createCardElement({type: "entities", entities: []});
+      await card.constructor.getConfigElement();
+      if (!customElements.get("ha-selector")) throw new Error("Home Assistant's selector did not load. Refresh the page and try again.");
+    })().catch((error) => { selectorLoader = null; throw error; });
+  }
+  let timeout;
+  try {
+    await Promise.race([
+      selectorLoader,
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("Loading Home Assistant controls timed out. Try again.")), 15000); }),
+    ]);
+  } finally { clearTimeout(timeout); }
+}
+
+function resolvedTargetEntities(explanation) {
+  // Apply HA's per-target exclusions before combining entity, area, and device selections.
+  const removed = new Map();
+  for (const exclude of explanation.excludes) for (const item of exclude.removed) {
+    const key = item.type + ":" + item.id;
+    if (!removed.has(key)) removed.set(key, new Set());
+    for (const entityId of item.entities) removed.get(key).add(entityId);
+  }
+  const entities = new Set();
+  for (const item of explanation.includes) {
+    const excluded = removed.get(item.type + ":" + item.id);
+    for (const entityId of item.entities) if (!excluded?.has(entityId)) entities.add(entityId);
+  }
+  return [...entities];
+}
+
 class ArtNetPatchManager extends HTMLElement {
   constructor() {
     super(); this.attachShadow({mode: "open"});
@@ -44,6 +89,7 @@ class ArtNetPatchManager extends HTMLElement {
   set hass(value) {
     const changed = this._hass?.connection !== value.connection;
     this._hass = value;
+    for (const picker of this.shadowRoot.querySelectorAll("ha-selector")) picker.hass = value;
     if (changed && this.isConnected) this._load();
   }
   set panel(value) {
@@ -86,7 +132,7 @@ class ArtNetPatchManager extends HTMLElement {
     this._busy = true; this._updateButtons();
     this._status("Loading patch…");
     try {
-      const result = await this._request("get");
+      const [result] = await Promise.all([this._request("get"), ensureHASelectors()]);
       if (generation !== this._generation || !this.isConnected) return;
       this._fixtures = result.fixtures; this._profiles = result.profiles;
       this._library = result.library; this._entities = result.entities;
@@ -198,7 +244,8 @@ class ArtNetPatchManager extends HTMLElement {
           color:var(--secondary-text-color,#5c6b75); background:var(--secondary-background-color,#f7f9fa); white-space:nowrap; }
         th,td { padding:10px 12px; border-bottom:1px solid var(--divider-color,#e6eaed); vertical-align:top; }
         #fixtures { min-width:1120px; } #fixtures td { padding:10px 8px; } td .map { max-width:250px; margin-top:5px; line-height:1.7; }
-        .fixture-name { width:170px; } .entity { width:220px; } .profile { max-width:215px; } tr.selected { background:rgba(3,169,244,.06); }
+        .fixture-name { width:170px; } .entity { display:block; width:250px; margin-top:5px; } .profile { max-width:215px; } tr.selected { background:rgba(3,169,244,.06); }
+        ha-selector { display:block; margin-top:12px; } ha-selector.entity { margin-top:5px; }
         #preview { margin-top:20px; } #preview h2 { margin-bottom:12px; } .warnings { color:var(--warning-color,#946500); white-space:pre-line; margin:12px 0; }
         #shared-list { padding-left:20px; max-height:220px; overflow:auto; } #shared-ack { display:block; padding:12px 0; }
         #channels { display:grid; grid-template-columns:repeat(32,minmax(0,1fr)); gap:3px; margin-top:14px; }
@@ -211,9 +258,7 @@ class ArtNetPatchManager extends HTMLElement {
         dialog::backdrop { background:rgba(0,0,0,.4); } .fields { display:flex; flex-wrap:wrap; gap:14px; margin:14px 0; }
         .field { display:flex; flex-direction:column; gap:5px; font-size:12px; flex:1; min-width:130px; }
         .field input[type=number] { width:100%; } .actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:18px; }
-        .entity-list { max-height:330px; overflow:auto; margin-top:12px; border:1px solid var(--divider-color,#dce1e6); border-radius:7px; }
-        .entity-choice { display:flex; align-items:center; gap:9px; padding:10px; border-bottom:1px solid var(--divider-color,#e6eaed); }
-        .entity-choice:has(input:disabled) { opacity:.5; } .empty { padding:28px; text-align:center; color:var(--secondary-text-color,#5c6b75); }
+        .empty { padding:28px; text-align:center; color:var(--secondary-text-color,#5c6b75); }
         @media(max-width:900px) { #channels { grid-template-columns:repeat(16,minmax(0,1fr)); } }
         @media(max-width:600px) { header { padding:14px 12px; } main { padding:16px 12px 32px; } h1 { font-size:18px; }
           #status { max-width:140px; } .bulk input[type=search] { width:100%; } #channels { grid-template-columns:repeat(8,minmax(0,1fr)); } }
@@ -254,7 +299,7 @@ class ArtNetPatchManager extends HTMLElement {
     q("validate").onclick = () => this._run(() => this._previewDraft());
     q("save").onclick = () => this._run(() => this._save());
     q("allow-shared").onchange = () => this._updateButtons();
-    q("add").onclick = () => this._addDialog();
+    q("add").onclick = () => this._run(() => this._addDialog());
     q("allocate").onclick = () => this._allocateDialog();
     q("unpatch").onclick = () => {
       for (const fixture of this._fixtures) if (this._selected.has(fixture.fixture_id)) fixture.patch = null;
@@ -335,13 +380,25 @@ class ArtNetPatchManager extends HTMLElement {
       const name = textInput(fixture.name, this._fixtureName(fixture)); name.className = "fixture-name";
       name.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " name");
       name.onchange = () => { fixture.name = name.value; this._markDirty(); };
-      const entity = node("select", null, "entity"); entity.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " entity");
-      const entities = this._entities.some((item) => item.entity_id === fixture.entity_id) ? this._entities :
-        [...this._entities, {entity_id:fixture.entity_id,name:fixture.entity_id + " (missing)"}];
-      for (const item of entities) { const option = node("option", item.name + " · " + item.entity_id); option.value = item.entity_id; entity.append(option); }
+      const entity = node("ha-selector", null, "entity");
+      entity.hass = this._hass; entity.label = "Light or light group";
+      entity.selector = {entity: {filter: {domain: "light"}, exclude_entities: this._fixtures
+        .filter((item) => item.fixture_id !== fixture.fixture_id).map((item) => item.entity_id)}};
+      entity.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " entity");
       entity.value = fixture.entity_id;
       entity.title = fixture.entity_id;
-      entity.onchange = () => { fixture.entity_id = entity.value; entity.title = entity.value; this._markDirty(); };
+      entity.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        if (!entity.isConnected) return;
+        fixture.entity_id = typeof event.detail.value === "string" ? event.detail.value : "";
+        entity.value = fixture.entity_id; entity.title = fixture.entity_id;
+        for (const row of this.shadowRoot.querySelectorAll("#fixtures tbody tr")) {
+          const picker = row.querySelector("ha-selector");
+          picker.selector = {entity: {filter: {domain: "light"}, exclude_entities: this._fixtures
+            .filter((item) => item.fixture_id !== Number(row.dataset.fid)).map((item) => item.entity_id)}};
+        }
+        this._markDirty();
+      });
       cells[2].append(name, node("div"), entity);
       const profile = this._profileSelect(fixture.profile_id); profile.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " profile");
       profile.onchange = () => {
@@ -459,35 +516,64 @@ class ArtNetPatchManager extends HTMLElement {
     dialog.append(node("p", "Reload the configuration saved in Home Assistant."));
     this._dialogActions(dialog, "Discard and reload", () => { dialog.close(); this._load(true); });
   }
-  _addDialog() {
+  async _addDialog() {
+    await ensureHASelectors();
     const dialog = this._dialog("Add lights to the fixture book");
     const profile = this._profileSelect("hsl"); profile.setAttribute("aria-label", "New fixture profile");
-    const search = textInput("", "Find lights"); search.type = "search"; search.setAttribute("aria-label", "Find lights to add");
-    dialog.append(field("Profile", profile), field("Search", search));
-    const list = node("div", null, "entity-list");
+    const picker = node("ha-selector");
+    picker.hass = this._hass;
+    picker.selector = {target: {entity: {domain: "light"}, primary_entities_only: true}};
+    picker.value = {}; picker.label = "Lights, devices, or areas";
+    picker.setAttribute("aria-label", "Select Home Assistant lights");
+    const selection = node("p", "Choose lights using Home Assistant's target selector.", "note");
+    selection.id = "target-selection";
     const existing = new Set(this._fixtures.map((fixture) => fixture.entity_id));
-    const choices = [];
-    for (const entity of this._entities) {
-      const label = node("label", null, "entity-choice"); const check = node("input"); check.type = "checkbox"; check.disabled = existing.has(entity.entity_id);
-      label.append(check, node("span", entity.name + " · " + entity.entity_id));
-      label.dataset.search = (entity.name + " " + entity.entity_id).toLowerCase();
-      list.append(label); choices.push({entity,check,label});
-    }
-    search.oninput = () => { for (const item of choices) item.label.hidden = !item.label.dataset.search.includes(search.value.toLowerCase()); };
-    const selectAll = button("Select visible lights", () => { for (const item of choices) if (!item.label.hidden && !item.check.disabled) item.check.checked = true; });
-    dialog.append(selectAll, list, node("p", "New fixtures start unpatched. Select them in the table and use Auto-patch selected.", "note"));
+    let picked = []; let generation = 0;
+    const knownLights = new Set(this._entities.map((entity) => entity.entity_id));
+    dialog.append(field("Profile", profile), picker, selection, node("p",
+      "Areas, devices, floors, and labels are expanded to individual lights when added. Existing fixtures are skipped. New fixtures start unpatched.", "note"));
+    picker.addEventListener("value-changed", async (event) => {
+      event.stopPropagation();
+      const current = ++generation;
+      const target = clone(event.detail.value || {});
+      picker.value = target; picked = []; add.disabled = true;
+      selection.classList.remove("error");
+      const hasSelection = ["entity_id", "device_id", "area_id", "floor_id", "label_id"].some((key) =>
+        Array.isArray(target[key]) ? target[key].length : Boolean(target[key]));
+      if (!hasSelection) { selection.textContent = "Choose lights using Home Assistant's target selector."; return; }
+      selection.textContent = "Resolving selected lights…";
+      try {
+        const result = await this._hass.connection.sendMessagePromise({
+          type: "explain_target", target, expand_group: false, primary_entities_only: true,
+        });
+        if (current !== generation || !dialog.open || !picker.isConnected) return;
+        const lights = resolvedTargetEntities(result).filter((id) => id.startsWith("light.") &&
+          (knownLights.has(id) || this._hass.states?.[id]));
+        picked = lights.filter((id) => !existing.has(id));
+        const skipped = lights.length - picked.length;
+        selection.textContent = picked.length + " new light(s)" + (skipped ? " · " + skipped + " already in the fixture book" : "");
+        add.disabled = !picked.length;
+      } catch (error) {
+        if (current !== generation || !dialog.open || !picker.isConnected) return;
+        selection.textContent = error.message || String(error); selection.classList.add("error");
+      }
+    });
     this._dialogActions(dialog, "Add selected lights", () => {
-      const picked = choices.filter((item) => item.check.checked);
       if (!picked.length) return;
       let next = Math.max(0, ...this._fixtures.map((fixture) => fixture.fixture_id)) + 1;
       this._selected.clear();
-      for (const {entity} of picked) {
-        this._fixtures.push({fixture_id:next,name:"",entity_id:entity.entity_id,profile_id:profile.value,patch:null});
+      for (const entityId of picked) {
+        if (!this._entities.some((item) => item.entity_id === entityId)) this._entities.push({
+          entity_id: entityId, name: this._hass.states?.[entityId]?.attributes.friendly_name || entityId,
+        });
+        this._fixtures.push({fixture_id:next,name:"",entity_id:entityId,profile_id:profile.value,patch:null});
         this._selected.add(next++);
       }
       this._tab = "fixtures"; this._filter = ""; this.shadowRoot.querySelector("#filter").value = "";
       dialog.close(); this._markDirty(); this._render();
     });
+    const add = dialog.querySelector(".actions .primary");
+    add.disabled = true;
   }
   _allocateDialog() {
     const dialog = this._dialog("Auto-patch " + this._selected.size + " fixtures");

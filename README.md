@@ -2,9 +2,11 @@
 
 Patch Art-Net DMX channels directly to existing Home Assistant lights and light groups. The integration receives Art-Net over your local network. It was tested on Home Assistant Core 2026.11.0 and can be installed on Home Assistant Green.
 
-## Update to 0.6.1
+## Update to 0.6.2
 
 The integration is now named **HA DMX Link**. Repository: [TianyiFanggg/ha-dmx-link](https://github.com/TianyiFanggg/ha-dmx-link). Update the installed integration and restart Home Assistant to see the new name. Existing fixture books, profiles, patches, entity IDs, and panel URLs are preserved; the internal domain and installation folder remain `artnet_light_patch`. Default integration titles update automatically; custom titles are kept.
+
+The Add lights dialog now uses Home Assistant's native target selector, including entities, devices, areas, floors, labels, and exclusions. HA resolves the selected targets to individual lights when you add them; existing fixtures are skipped. Light groups remain a single entity. Selections create an unpatched draft; **Save patches** remains the step that persists changes. The per-fixture light binding also uses HA's native entity selector. Refresh the browser after updating.
 
 ## Install on Home Assistant Green
 
