@@ -11,6 +11,14 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
+from .patch_api import (
+    MODULE_URL as PATCH_MODULE_URL,
+)
+from .patch_api import (
+    async_register_patch_panel,
+    async_remove_patch_panel,
+    async_setup_patch_api,
+)
 from .receiver import ArtNetReceiver
 
 PANEL_PATH = "artnet-monitor"
@@ -78,18 +86,27 @@ async def async_setup_monitor(hass: HomeAssistant) -> None:
                 MODULE_URL,
                 str(Path(__file__).parent / "frontend" / "monitor.js"),
                 False,
-            )
+            ),
+            StaticPathConfig(
+                PATCH_MODULE_URL,
+                str(Path(__file__).parent / "frontend" / "patch.js"),
+                False,
+            ),
         ]
     )
     hass.data[DOMAIN] = {}
     websocket_api.async_register_command(hass, websocket_subscribe_monitor)
+    async_setup_patch_api(hass)
 
 
 async def async_register_monitor(hass: HomeAssistant, receiver: ArtNetReceiver) -> None:
     """Show the monitor when the receiver has loaded successfully."""
     monitor = ArtNetMonitor(hass, receiver)
     hass.data[DOMAIN][receiver.entry.entry_id] = monitor
+    patch_registered = False
     try:
+        await async_register_patch_panel(hass, receiver.entry.entry_id)
+        patch_registered = True
         await panel_custom.async_register_panel(
             hass,
             frontend_url_path=PANEL_PATH,
@@ -104,6 +121,8 @@ async def async_register_monitor(hass: HomeAssistant, receiver: ArtNetReceiver) 
     except BaseException:
         hass.data[DOMAIN].pop(receiver.entry.entry_id, None)
         monitor.stop()
+        if patch_registered:
+            async_remove_patch_panel(hass)
         raise
 
 
@@ -113,6 +132,7 @@ def async_remove_monitor(hass: HomeAssistant, entry_id: str) -> None:
     if monitor is not None:
         monitor.stop()
         frontend.async_remove_panel(hass, PANEL_PATH)
+        async_remove_patch_panel(hass)
 
 
 @websocket_api.websocket_command(

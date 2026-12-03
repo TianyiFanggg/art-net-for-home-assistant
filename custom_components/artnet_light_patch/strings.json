@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Add Art-Net Light Patch",
-        "description": "Listen for ArtDmx on UDP 6454. To bring over previous patches, disable the previous integration and select it below. Use Configure to manage channels after setup.",
+        "description": "Listen for ArtDmx on UDP 6454. To bring over previous patches, disable the previous integration and select it below. After setup, manage fixtures and addresses in Art-Net Patch in the sidebar.",
         "data": {
           "import_source": "Import previous patches (optional)"
         }
@@ -21,13 +21,17 @@
     "step": {
       "init": {
         "title": "Art-Net Light Patch",
-        "description": "Patch existing Home Assistant lights and light groups.",
+        "description": "Manage fixtures, reusable parameter profiles, and DMX addresses in Art-Net Patch.",
         "menu_options": {
-          "channel_map": "View channel map",
-          "add_patch": "Add patch",
-          "edit_patch": "Edit patch",
-          "remove_patch": "Remove patch",
+          "patch_manager": "Open Patch Manager",
           "receiver": "Receiver settings"
+        }
+      },
+      "patch_manager": {
+        "title": "Patch Manager",
+        "description": "Open [Art-Net Patch](/artnet-patch) in the sidebar. Add lights to the fixture book, choose a profile, then allocate or edit DMX addresses. Preview the draft and select Save patches to apply it.",
+        "menu_options": {
+          "init": "Back"
         }
       },
       "receiver": {
@@ -37,81 +41,11 @@
           "sender_ip": "Sender IPv4 address",
           "rate": "Updates per light per second"
         }
-      },
-      "edit_patch": {
-        "title": "Select a patch to edit",
-        "data": {
-          "entity_id": "Patch"
-        }
-      },
-      "remove_patch": {
-        "title": "Remove a patch",
-        "data": {
-          "entity_id": "Patch"
-        }
-      },
-      "add_patch": {
-        "title": "Add patch",
-        "description": "Assign a DMX channel from 1 to 512 to each parameter you want to control. Use 0 or leave a field blank to skip it.",
-        "data": {
-          "entity_id": "Light or light group",
-          "universe": "Art-Net universe (zero-based)",
-          "dimmer": "Dimmer channel",
-          "cct": "Color temperature channel",
-          "color_mode": "Color mode channel",
-          "hue": "H (Hue) channel",
-          "saturation": "S (Saturation) channel",
-          "lightness": "L (Lightness) channel"
-        },
-        "data_description": {
-          "color_mode": "Required when both CCT and HSL are patched. 0–127 selects CCT, 128–255 selects HSL.",
-          "lightness": "All HSL values are 0–255. With CCT/HSL switching and a Dimmer, L at 0 uses 50% lightness for color. In other HSL patches, L at 0 turns the light off."
-        }
-      },
-      "patch_details": {
-        "title": "Edit patch",
-        "description": "Assign a DMX channel from 1 to 512 to each parameter you want to control. Use 0 or leave a field blank to skip it.",
-        "data": {
-          "entity_id": "Light or light group",
-          "universe": "Art-Net universe (zero-based)",
-          "dimmer": "Dimmer channel",
-          "cct": "Color temperature channel",
-          "color_mode": "Color mode channel",
-          "hue": "H (Hue) channel",
-          "saturation": "S (Saturation) channel",
-          "lightness": "L (Lightness) channel"
-        },
-        "data_description": {
-          "color_mode": "Required when both CCT and HSL are patched. 0–127 selects CCT, 128–255 selects HSL.",
-          "lightness": "All HSL values are 0–255. With CCT/HSL switching and a Dimmer, L at 0 uses 50% lightness for color. In other HSL patches, L at 0 turns the light off."
-        }
-      },
-      "channel_map": {
-        "title": "DMX channel map",
-        "description": "| Universe | Light or light group | DMX channel assignments |\n| --- | --- | --- |\n{rows}\n\nDimmer controls brightness. CCT runs from warm (0) to cool (255). H, S, and L are hue, saturation, and lightness. Each accepts 0–255.",
-        "menu_options": {
-          "init": "Back"
-        }
       }
-    },
-    "abort": {
-      "patch_missing": "The patch no longer exists. Reopen Configure to refresh the list."
     },
     "error": {
       "invalid_ip": "Enter a valid IPv4 address.",
-      "invalid_rate": "Enter a whole number from 1 to 10.",
-      "invalid_universe": "Enter a whole number from 0 to 32767.",
-      "invalid_address": "Enter a whole number from 1 to 512.",
-      "duplicate": "This light already has a patch.",
-      "unavailable": "The light must be available to check its capabilities.",
-      "no_dimmer": "The light must support brightness control.",
-      "no_cct": "The light must expose color temperature and its Kelvin range.",
-      "empty_patch": "Assign at least one parameter channel.",
-      "mode_required": "Assign a color mode channel when using more than one color mode.",
-      "mode_unused": "Assign at least two color modes before adding a color mode channel.",
-      "duplicate_channel": "Another parameter of this light already uses this channel.",
-      "incomplete_hsl": "Assign separate H, S, and L channels to control HSL.",
-      "no_hsl": "HSL requires a color-capable light."
+      "invalid_rate": "Enter a whole number from 1 to 10."
     }
   },
   "entity": {

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 import probatio
 
@@ -375,7 +375,10 @@ class MonitorTests(unittest.IsolatedAsyncioTestCase):
             self.entry.async_on_unload = Mock()
             await integration.async_setup(self.hass, {})
             await integration.async_setup_entry(self.hass, self.entry)
-            self.assertEqual(command.call_count, 1)
+            self.assertEqual(command.call_count, 2)
+            self.assertEqual(
+                register.call_args_list[0].kwargs["frontend_url_path"], "artnet-patch"
+            )
             self.assertEqual(
                 register.await_args.kwargs["frontend_url_path"], "artnet-monitor"
             )
@@ -387,7 +390,10 @@ class MonitorTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(events[-1]["available"])
             self.assertIsNone(monitor._timer)
             self.assertEqual(self.hass.data[DOMAIN], {})
-            remove.assert_called_once_with(self.hass, "artnet-monitor")
+            self.assertEqual(
+                remove.call_args_list,
+                [call(self.hass, "artnet-monitor"), call(self.hass, "artnet-patch")],
+            )
 
 
 if __name__ == "__main__":

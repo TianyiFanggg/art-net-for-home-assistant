@@ -1,28 +1,22 @@
 """Manage the listener and fixture patches with native HA forms."""
 
-import re
 from collections.abc import Mapping
 from dataclasses import asdict
 from ipaddress import IPv4Address
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .artnet import Patch, load_patches
+from .artnet import load_patches
 from .const import (
-    CHANNEL_LABELS,
     DEFAULT_RATE,
     DOMAIN,
-    HSL_MODE_MIN,
-    HSL_PARAMETERS,
     LEGACY_PROFILES,
     NAME,
 )
 
-COLOR_CAPABLE_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 LEGACY_PATCH_KEYS = {"entity_id", "universe", "address", "profile"}
 
 
@@ -106,18 +100,7 @@ class ArtNetConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class ArtNetOptionsFlow(config_entries.OptionsFlow):
-    """Edit a patch list and listener options without restarting HA."""
-
-    def __init__(self):
-        """Track the fixture currently selected for editing."""
-        self._editing: str | None = None
-
-    @property
-    def _patches(self) -> list[Patch]:
-        patches = load_patches(self.config_entry.options.get("patches", []))
-        return sorted(
-            patches, key=lambda patch: (patch.universe, min(patch.channels.values()))
-        )
+    """Keep connection settings in HA; edit the fixture book in its patch panel."""
 
     def _save(self, **updates):
         return self.async_create_entry(
@@ -125,46 +108,12 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def async_step_init(self, user_input=None):
-        """Show the patch management menu."""
-        actions = ["add_patch", "receiver"]
-        if self._patches:
-            actions = [
-                "channel_map",
-                "add_patch",
-                "edit_patch",
-                "remove_patch",
-                "receiver",
-            ]
-        return self.async_show_menu(step_id="init", menu_options=actions)
-
-    async def async_step_channel_map(self, user_input=None):
-        """Show the exact channel assignments without writing any settings."""
-        patches = self._patches
-        if not patches:
-            return await self.async_step_init()
-
-        rows = []
-        for patch in patches:
-            state = self.hass.states.get(patch.entity_id)
-            label = f"`{patch.entity_id}`"
-            if state and state.name != patch.entity_id:
-                name = " ".join(state.name.split())
-                name = re.sub(r"([\\`*_\[\]<>|&])", r"\\\1", name)
-                label = f"**{name}** · {label}"
-            channels = " · ".join(
-                f"{channel} = {CHANNEL_LABELS[parameter]}"
-                for parameter, channel in sorted(
-                    patch.channels.items(), key=lambda entry: entry[1]
-                )
-            )
-            if "color_mode" in patch.channels:
-                channels += f" (0–{HSL_MODE_MIN - 1} CCT / {HSL_MODE_MIN}–255 HSL)"
-            rows.append(f"| {patch.universe} | {label} | {channels} |")
         return self.async_show_menu(
-            step_id="channel_map",
-            menu_options=["init"],
-            description_placeholders={"rows": "\n".join(rows)},
+            step_id="init", menu_options=["patch_manager", "receiver"]
         )
+
+    async def async_step_patch_manager(self, user_input=None):
+        return self.async_show_menu(step_id="patch_manager", menu_options=["init"])
 
     async def async_step_receiver(self, user_input=None):
         """Set the permitted sender and per-light rate."""
@@ -203,168 +152,3 @@ class ArtNetOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="receiver", data_schema=schema, errors=errors
         )
-
-    async def async_step_add_patch(self, user_input=None):
-        """Enter a new patch."""
-        self._editing = None
-        return self._patch_form("add_patch", user_input)
-
-    def _select_patch(self, step_id):
-        choices = []
-        for patch in self._patches:
-            channels = ", ".join(map(str, sorted(patch.channels.values())))
-            choices.append(
-                {
-                    "value": patch.entity_id,
-                    "label": f"U{patch.universe} / CH {channels} · {patch.entity_id}",
-                }
-            )
-        if not choices:
-            return self.async_abort(reason="patch_missing")
-        schema = vol.Schema(
-            {
-                vol.Required("entity_id"): selector.SelectSelector(
-                    selector.SelectSelectorConfig(options=choices)
-                ),
-            }
-        )
-        return self.async_show_form(step_id=step_id, data_schema=schema)
-
-    async def async_step_edit_patch(self, user_input=None):
-        """Select a patch to edit."""
-        if user_input is None:
-            return self._select_patch("edit_patch")
-        self._editing = user_input["entity_id"]
-        return self._patch_form("patch_details", None)
-
-    async def async_step_patch_details(self, user_input=None):
-        """Save changes to the selected patch."""
-        return self._patch_form("patch_details", user_input)
-
-    async def async_step_remove_patch(self, user_input=None):
-        """Remove a selected patch."""
-        if user_input is None:
-            return self._select_patch("remove_patch")
-        patches = [p for p in self._patches if p.entity_id != user_input["entity_id"]]
-        return self._save(patches=[asdict(p) for p in patches])
-
-    def _patch_form(self, step_id, user_input):
-        patches = self._patches
-        original = next((p for p in patches if p.entity_id == self._editing), None)
-        if self._editing is not None and original is None:
-            return self.async_abort(reason="patch_missing")
-
-        errors = {}
-        if user_input is not None:
-            channels = {
-                parameter: user_input[parameter]
-                for parameter in CHANNEL_LABELS
-                if user_input.get(parameter, 0)
-            }
-            errors = self._validate_patch(user_input, channels, patches)
-            if not errors:
-                patch = Patch(
-                    user_input["entity_id"],
-                    int(user_input["universe"]),
-                    {
-                        parameter: int(channel)
-                        for parameter, channel in channels.items()
-                    },
-                )
-                saved = [p for p in patches if p.entity_id != self._editing]
-                return self._save(patches=[asdict(p) for p in [*saved, patch]])
-
-        defaults = (
-            user_input
-            if user_input is not None
-            else (
-                {
-                    "entity_id": original.entity_id,
-                    "universe": original.universe,
-                    **original.channels,
-                }
-                if original
-                else {}
-            )
-        )
-        entity = vol.Required(
-            "entity_id", description={"suggested_value": defaults.get("entity_id")}
-        )
-        schema = vol.Schema(
-            {
-                entity: selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="light")
-                ),
-                vol.Required(
-                    "universe", default=defaults.get("universe", 0)
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=0,
-                        max=32767,
-                        step=1,
-                        mode=selector.NumberSelectorMode.BOX,
-                    )
-                ),
-                **{
-                    vol.Optional(
-                        parameter, default=defaults.get(parameter, 0)
-                    ): selector.NumberSelector(
-                        selector.NumberSelectorConfig(
-                            min=0,
-                            max=512,
-                            step=1,
-                            mode=selector.NumberSelectorMode.BOX,
-                        )
-                    )
-                    for parameter in CHANNEL_LABELS
-                },
-            }
-        )
-        return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)
-
-    def _validate_patch(self, data, channels, patches) -> dict[str, str]:
-        if data["universe"] not in range(32768):
-            return {"universe": "invalid_universe"}
-        if errors := {
-            parameter: "invalid_address"
-            for parameter, channel in channels.items()
-            if channel not in range(1, 513)
-        }:
-            return errors
-        if not channels:
-            return {"base": "empty_patch"}
-        hsl = channels.keys() & set(HSL_PARAMETERS)
-        if hsl and len(hsl) != len(HSL_PARAMETERS):
-            return {"base": "incomplete_hsl"}
-        mixed = "cct" in channels and bool(hsl)
-        if mixed and "color_mode" not in channels:
-            return {"color_mode": "mode_required"}
-        if "color_mode" in channels and not mixed:
-            return {"color_mode": "mode_unused"}
-        addresses = list(channels.values())
-        if errors := {
-            parameter: "duplicate_channel"
-            for parameter, channel in channels.items()
-            if addresses.count(channel) > 1
-        }:
-            return errors
-
-        others = [p for p in patches if p.entity_id != self._editing]
-        if any(p.entity_id == data["entity_id"] for p in others):
-            return {"entity_id": "duplicate"}
-
-        state = self.hass.states.get(data["entity_id"])
-        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return {"entity_id": "unavailable"}
-        modes = set(state.attributes.get("supported_color_modes") or [])
-        if "dimmer" in channels and not modes.difference({"unknown", "onoff"}):
-            return {"dimmer": "no_dimmer"}
-        if "cct" in channels and (
-            "color_temp" not in modes
-            or not state.attributes.get("min_color_temp_kelvin")
-            or not state.attributes.get("max_color_temp_kelvin")
-        ):
-            return {"cct": "no_cct"}
-        if hsl and not (modes & COLOR_CAPABLE_MODES):
-            return {"base": "no_hsl"}
-        return {}

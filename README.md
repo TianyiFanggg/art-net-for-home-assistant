@@ -7,7 +7,7 @@ Patch Art-Net DMX channels directly to existing Home Assistant lights and light 
 1. Extract the ZIP. Open the Home Assistant configuration directory (`/config`) using Samba Share or your existing file access method.
 2. Copy `custom_components/artnet_light_patch` to `/config/custom_components/artnet_light_patch`. Confirm that `manifest.json` is directly inside that folder.
 3. Restart Home Assistant. Go to **Settings → Devices & services → Add integration** and search for **Art-Net Light Patch**.
-4. Open **Configure → Add patch**. Select an existing light or light group, enter its universe, and assign a DMX address to each parameter you want to control. You can edit or remove patches from **Configure** while Home Assistant is running.
+4. Open **Art-Net Patch** in the sidebar as an administrator. Select **Add lights**, choose a reusable parameter profile, and select the existing lights or light groups to add. New fixtures start unpatched. Select them, use **Auto-patch selected**, review **Preview changes**, and select **Save patches**. Connection and rate settings remain under **Configure → Receiver settings**.
 5. Set the sender's Art-Net destination to the Green's LAN IPv4 address on UDP port `6454`. Enter the destination manually to use unicast. Senders that require Art-Net discovery need `ArtPollReply` support.
 6. Open the **Art-Net Light Patch** device in Home Assistant. When **Art-Net Signal** shows a connection, turn on **Art-Net Enable**. For your first test, start with one light or one independent light group.
 
@@ -15,27 +15,48 @@ To import patches from an earlier integration, go to **Settings → Devices & se
 
 ## Manage versions with GitHub
 
-Keep `hacs.json`, `README.md`, and `custom_components/` at the root of the public repository. In Home Assistant 2026.11 or later, open **Settings → Marketplace → Add from link**, connect GitHub, and enter the repository URL to install or update the integration. Publish a GitHub release to give each update a named version. Home Assistant stores your light patches locally.
+The built-in Marketplace requires a **public** GitHub repository; its GitHub connection cannot read private repositories. For a public repository, open **Settings → Marketplace → Add from link** and enter its URL. A private repository needs an authenticated download or Git checkout on the HA host, followed by copying its integration directory into `/config/custom_components/artnet_light_patch` and restarting HA. The repository can stay private with that installation method. Home Assistant stores the fixture book and patches in its config entry, separately from downloaded code.
 
-## Example patches
+## Fixture and Patch Manager (0.6.0)
 
-Open **Configure → View channel map** to see each light or group's name, entity ID, and channel assignments. The table is sorted by universe and address.
+**Art-Net Patch** separates three things:
 
-| Home Assistant target | Art-Net universe | DMX assignments |
+- **Fixture:** a stable Fixture ID, an optional display name, and one Home Assistant light or light-group entity. Changing an address keeps this identity. Each entity can be bound once.
+- **Profile:** a reusable personality defining supported parameters and their relative offsets. Built-in profiles are listed below. Create or edit custom layouts under **Profile library**. Editing a custom profile updates every fixture using it, with a preview before saving.
+- **Patch:** the fixture's universe, start address, and optional absolute parameter overrides. The normal address is `start + offset - 1`. **Unpatch selected** keeps fixtures and profiles in the book while removing their DMX output bindings.
+
+| Built-in profile | Footprint | Relative offsets |
 |---|---:|---|
-| Main lights | 0 | Dimmer CH 1 |
-| Zone A China balls | 0 | Dimmer CH 11, CCT CH 32 |
-| Wall lights | 0 | Dimmer CH 21, CCT CH 22, H/S/L CH 23–25, Color Mode CH 26 |
-| Color light group | 0 | Dimmer CH 61, H CH 62, S CH 63, L CH 64 |
+| Dimmer | 1 | 1 Dimmer |
+| Dimmer + CCT | 2 | 1 Dimmer, 2 CCT |
+| Dimmer + HSL | 4 | 1 Dimmer, 2 H, 3 S, 4 L |
+| Dimmer + CCT / HSL | 6 | 1 Dimmer, 2 Color Mode, 3 CCT, 4 H, 5 S, 6 L |
+| CCT only | 1 | 1 CCT |
+| HSL only | 3 | 1 H, 2 S, 3 L |
 
-- **Universe and address.** Home Assistant uses the zero-based, 15-bit Art-Net Port-Address. Check the transmitted address if the sender labels its first universe as `1`. Art-Net Net 0 / Subnet 0 / Universe 0 corresponds to Home Assistant universe `0`. DMX addresses range from `1` to `512`. Leave a parameter blank or enter `0` to skip it.
-- **Dimmer and CCT.** A Dimmer value of `0` turns the light off. The CCT channel maps linearly from the light's warmest reported Kelvin value at `0` to its coolest at `255`. A CCT-only patch adjusts color temperature when the light is already on.
-- **Color Mode.** Assign H, S, and L to use HSL. If you also assign CCT, assign a Color Mode channel. Values `0–127` select CCT and `128–255` select HSL. Leave Color Mode blank when using a single color mode.
-- **HSL with CCT and Dimmer.** When all three are assigned, Dimmer controls whether the light is on. In HSL mode, a Lightness value of `0` uses 50% lightness for the color calculation. Dimmer still sets the output brightness.
-- **Upgrading from RGB.** Existing Dimmer, CCT, and H/S/L assignments carry over. The old R/G/B addresses become available, as does Color Mode if only one color mode remains. An RGB-only patch without a Dimmer is skipped. You can add an HSL patch for that light.
-- **Shared addresses.** Multiple lights in the same universe can share one DMX address. Set three Dimmers to CH 1 to control them with one fader, then give their other parameters individual addresses as needed. Each parameter on a single light must have a distinct address.
-- **Light capabilities.** The integration checks support for dimming, color temperature, or color as needed. Each entity can be patched once. Patch either a light group or its individual members to avoid sending two commands to the same light. If an entity ID changes, edit the patch and select the entity again.
-- **Receiver settings.** You can specify the sender's IPv4 address. With the field blank, the first sender that transmits to a patched universe is selected. Another sender can take over after three seconds without a valid frame from the current one. The default limit is five regular updates per light per second, adjustable from one to ten. Turn-off commands take priority. Each light's in-flight command completes before the next command for that light is sent.
+For example, three **Dimmer + HSL** fixtures patched from U0 CH1 use CH1–4, CH5–8, and CH9–12. Moving the second fixture to CH21 moves its parameters to CH21–24. Its Fixture ID and HA entity stay the same.
+
+### Allocation and shared channels
+
+Add multiple lights at once, then select fixtures and choose **Auto-patch selected**. Sequential allocation follows Fixture-ID order, skips occupied channels, supports an address gap, and moves a whole fixture to the next universe when it cannot fit before CH512. **Linked · same start address** deliberately patches selected fixtures to the same block.
+
+**Edit channels** provides absolute overrides for individual parameters. Set three fixtures' Dimmer overrides to CH1 to control all three from one fader while retaining separate CCT or HSL addresses. Use 0 in the override dialog to inherit the profile's relative address. Parameters on the same fixture must use distinct addresses.
+
+The **Universe map** displays all 512 slots: blue for an assigned channel, amber for multiple fixtures sharing the same parameter, and red for different parameters sharing a slot. Select a slot to see every Fixture ID and parameter using it. Shared channels are legal; new or changed sharing must be acknowledged in Preview before saving. Existing sharing does not require repeated acknowledgement.
+
+### Preview, save, and migration
+
+All edits are drafts until **Save patches**. Preview shows the saved and proposed bindings, effective parameter addresses, shared slots, and capability warnings. A single save persists the complete fixture book and updates the receiver through the existing HA options listener. Another editor's save causes a revision conflict instead of overwriting it. An unsaved browser draft is retained for the current tab session.
+
+Existing 0.4.x / 0.5.x patches are read into fixtures automatically. Sparse layouts become reusable imported profiles; their exact universes, absolute addresses, shared slots, and decoding remain intact. Migration is persisted on the first save. Removing or replacing the integration's code does not replace its HA-stored options.
+
+- **Universe and address:** Art-Net universes are zero-based (0–32767); DMX addresses are 1–512. Check the transmitted universe when a sender labels its first universe as 1.
+- **CCT / HSL:** Color Mode is required only when a profile contains both CCT and HSL. 0–127 selects CCT, 128–255 selects HSL. HSL-only profiles have no mode selector. H, S, and L must be assigned together. RGB is not a patch profile.
+- **Capabilities:** offline or missing entities remain in the fixture book and can be repatched. Preview warns when availability, brightness, color, or the Kelvin range cannot be verified. A color-only fixture takes effect once its light is on.
+- **Light groups:** bind either a group or its individual members to avoid overlapping HA control of the same physical lights. An entity ID can be rebound in the fixture table.
+- **Receiver settings:** optionally restrict the sender's IPv4 address. With it blank, the first sender wins until three seconds without a valid frame. The output limit remains 1–10 regular updates per light per second; turn-off commands take priority.
+
+The separation of fixture identity, profile footprint, start address, batch allocation, and deliberate linked addresses follows workflows documented by [QLC+](https://docs.qlcplus.org/v4/fixture-manager/add-edit-fixtures) and [MagicQ](https://docs.chamsys.co.uk/magicq/manual/patching.html), adapted to virtual fixtures driving Home Assistant entities.
 
 ## HSL mode
 
@@ -47,7 +68,7 @@ A Lightness value around `127–128` is suitable for testing saturated colors. A
 
 ### Live monitor
 
-After updating to 0.5.0 and restarting Home Assistant, open **Art-Net Monitor** in the sidebar as an administrator. The page streams a snapshot every 0.5 seconds while it is open. Select a light to inspect its assigned channel values, missing frame slots, selected CCT/HSL mode, decoded service data, actual commands, and HA-reported state. Search by the light's name or entity ID.
+After updating to 0.6.0 and restarting Home Assistant, open **Art-Net Monitor** in the sidebar as an administrator. The page streams a snapshot every 0.5 seconds while it is open. Select a light to inspect its assigned channel values, missing frame slots, selected CCT/HSL mode, decoded service data, actual commands, and HA-reported state. Search by the light's name or entity ID.
 
 The output column explains when control is released, Blackout is active, a light is unavailable, a frame is missing or too short, values are unchanged, or a command is waiting for the rate limit or retry. Each light keeps its most recent 20 commands in memory, including pending, accepted, failed, and cancelled calls, their service data, duration, and error text. History resets when Home Assistant restarts or the integration reloads.
 

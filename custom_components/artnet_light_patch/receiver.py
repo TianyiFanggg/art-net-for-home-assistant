@@ -23,6 +23,7 @@ from .const import (
     PORT,
     SIGNAL_TIMEOUT,
 )
+from .patching import compile_config, read_config
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,7 +91,12 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
     @callback
     def async_update_options(self, options: Mapping) -> None:
         """Apply saved patches and receiver settings on the HA event loop."""
-        patches = load_patches(options.get("patches", []))
+        saved = (
+            compile_config(**read_config(options))["patches"]
+            if "fixtures" in options
+            else options.get("patches", [])
+        )
+        patches = load_patches(saved)
         self._by_universe: dict[int, list[Patch]] = {}
         for patch in patches:
             self._by_universe.setdefault(patch.universe, []).append(patch)

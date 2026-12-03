@@ -1,0 +1,548 @@
+const PARAMETERS = {
+  dimmer: "Dimmer", color_mode: "Color Mode", cct: "CCT",
+  hue: "H (Hue)", saturation: "S (Saturation)", lightness: "L (Lightness)",
+};
+const clone = (value) => structuredClone(value);
+function node(tag, text, className) {
+  const item = document.createElement(tag);
+  if (text != null) item.textContent = text;
+  if (className) item.className = className;
+  return item;
+}
+function button(text, action, className) {
+  const item = node("button", text, className);
+  item.type = "button";
+  item.addEventListener("click", action);
+  return item;
+}
+function numberInput(value, min, max) {
+  const item = node("input");
+  item.type = "number"; item.min = min; item.max = max; item.step = 1; item.value = value;
+  return item;
+}
+function textInput(value, placeholder = "") {
+  const item = node("input"); item.value = value; item.placeholder = placeholder; return item;
+}
+function field(label, input) {
+  const item = node("label", null, "field"); item.append(node("span", label), input); return item;
+}
+function patchText(fixture) {
+  if (!fixture) return "Removed";
+  if (!fixture.patch) return "Unpatched";
+  return "U" + fixture.patch.universe + " · " + Object.entries(fixture.channels)
+    .map(([key, address]) => PARAMETERS[key] + " CH " + address).join(" · ");
+}
+
+class ArtNetPatchManager extends HTMLElement {
+  constructor() {
+    super(); this.attachShadow({mode: "open"});
+    this._fixtures = []; this._profiles = []; this._library = []; this._entities = [];
+    this._selected = new Set(); this._tab = "fixtures"; this._dirty = false;
+    this._generation = 0; this._busy = false; this._filter = "";
+    this._beforeUnload = (event) => { if (this._dirty) { event.preventDefault(); event.returnValue = ""; } };
+  }
+  set hass(value) {
+    const changed = this._hass?.connection !== value.connection;
+    this._hass = value;
+    if (changed && this.isConnected) this._load();
+  }
+  set panel(value) {
+    const changed = this._panel?.config?.entry_id !== value?.config?.entry_id;
+    this._panel = value;
+    if (changed && this.isConnected) this._load();
+  }
+  connectedCallback() {
+    if (!this._built) this._build();
+    window.addEventListener("beforeunload", this._beforeUnload);
+    this._load();
+  }
+  disconnectedCallback() {
+    this._generation++;
+    this._rememberDraft();
+    window.removeEventListener("beforeunload", this._beforeUnload);
+  }
+  _draftKey() { return "artnet-patch-draft:" + this._panel?.config?.entry_id; }
+  _rememberDraft() {
+    if (!this._dirty || !this._revision) return;
+    try { sessionStorage.setItem(this._draftKey(), JSON.stringify({
+      revision: this._revision, fixtures: this._fixtures, profiles: this._profiles,
+    })); } catch (_) { /* A disabled browser store does not prevent saving to HA. */ }
+  }
+  _status(text, error = false) {
+    this.shadowRoot.querySelector("#status").textContent = text;
+    this.shadowRoot.querySelector("#status").classList.toggle("error", error);
+  }
+  async _request(action, extra = {}) {
+    return this._hass.connection.sendMessagePromise({
+      type: "artnet_light_patch/patch", entry_id: this._panel.config.entry_id, action,
+      ...(action === "get" ? {} : {revision: this._revision, fixtures: this._fixtures, profiles: this._profiles}),
+      ...extra,
+    });
+  }
+  async _load(discard = false) {
+    if (!this._built || !this.isConnected || !this._hass?.connection || !this._panel?.config?.entry_id) return;
+    if (this._dirty && !discard) return;
+    const generation = ++this._generation;
+    this._busy = true; this._updateButtons();
+    this._status("Loading patch…");
+    try {
+      const result = await this._request("get");
+      if (generation !== this._generation || !this.isConnected) return;
+      this._fixtures = result.fixtures; this._profiles = result.profiles;
+      this._library = result.library; this._entities = result.entities;
+      this._revision = result.revision; this._dirty = false; this._preview = null;
+      this._selected.clear();
+      if (discard) sessionStorage.removeItem(this._draftKey());
+      let restored = false;
+      try {
+        const draft = JSON.parse(sessionStorage.getItem(this._draftKey()) || "null");
+        if (draft) {
+          this._fixtures = draft.fixtures; this._profiles = draft.profiles;
+          this._revision = draft.revision; this._dirty = true; restored = true;
+        }
+      } catch (_) { /* Ignore an invalid local draft; the saved book is available. */ }
+      this._render();
+      this._status(restored ? "Unsaved draft restored · Preview before saving" : "Saved patch loaded");
+    } catch (error) { if (generation === this._generation) this._status(error.message || String(error), true); }
+    finally { if (generation === this._generation) { this._busy = false; this._updateButtons(); } }
+  }
+  _markDirty() {
+    this._dirty = true; this._preview = null;
+    this.shadowRoot.querySelector("#preview").hidden = true;
+    this._status("Unsaved draft");
+    const pill = this.shadowRoot.querySelector("#summary").lastElementChild;
+    if (pill) pill.textContent = "Unsaved draft";
+    this._rememberDraft(); this._updateButtons();
+  }
+  _updateButtons() {
+    const acknowledged = !this._preview?.requires_shared_ack || this.shadowRoot.querySelector("#allow-shared").checked;
+    this.shadowRoot.querySelector("#save").disabled = this._busy || !this._dirty || !this._preview || !acknowledged;
+    this.shadowRoot.querySelector("#validate").disabled = this._busy || !this._revision;
+    this.shadowRoot.querySelector("#reload").disabled = this._busy;
+    this.shadowRoot.querySelector("#add").disabled = this._busy || !this._revision;
+    for (const id of ["allocate", "unpatch", "remove"]) {
+      this.shadowRoot.querySelector("#" + id).disabled = this._busy || !this._selected.size;
+    }
+    this.shadowRoot.querySelector("#selection").textContent = this._selected.size + " selected";
+    const visible = this._visibleFixtures();
+    const count = visible.filter((fixture) => this._selected.has(fixture.fixture_id)).length;
+    const all = this.shadowRoot.querySelector("#select-all");
+    all.checked = visible.length > 0 && count === visible.length;
+    all.indeterminate = count > 0 && count < visible.length;
+    this.shadowRoot.querySelector("main").inert = this._busy;
+    this.shadowRoot.querySelector("#dialog").inert = this._busy;
+  }
+  async _run(action) {
+    if (this._busy) return;
+    this._busy = true; this._updateButtons();
+    try { await action(); } catch (error) {
+      const message = error.message || String(error);
+      this._status(message, true);
+      const dialog = this.shadowRoot.querySelector("#dialog");
+      if (dialog.open) {
+        let alert = dialog.querySelector(".dialog-error");
+        if (!alert) {
+          alert = node("p", "", "error dialog-error"); alert.setAttribute("role", "alert");
+          dialog.insertBefore(alert, dialog.querySelector(".actions"));
+        }
+        alert.textContent = message;
+      }
+    }
+    finally { this._busy = false; this._updateButtons(); }
+  }
+  async _previewDraft(extra = {}) {
+    const result = await this._request("preview", extra);
+    this._applyPreview(result);
+  }
+  _applyPreview(result) {
+    this._fixtures = result.fixtures; this._profiles = result.profiles; this._library = result.library;
+    this._preview = result;
+    this._render();
+    this._status("Preview ready · " + result.changes.length + " fixture change(s)" +
+      (result.requires_shared_ack ? " · Review new shared channels below" : ""));
+    this._rememberDraft();
+  }
+  async _save() {
+    if (!this._preview) return;
+    const allowShared = this.shadowRoot.querySelector("#allow-shared").checked;
+    const result = await this._request("save", {allow_shared: allowShared});
+    this._revision = result.revision; this._fixtures = result.fixtures; this._profiles = result.profiles;
+    this._library = result.library; this._entities = result.entities;
+    this._dirty = false; this._preview = null;
+    sessionStorage.removeItem(this._draftKey());
+    this._render(); this._status("Patch saved to Home Assistant");
+  }
+  _build() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display:block; height:100%; overflow:auto; color:var(--primary-text-color,#192229);
+          background:var(--primary-background-color,#f4f6f8); font:14px/1.45 var(--paper-font-body1_-_font-family,system-ui,sans-serif); }
+        * { box-sizing:border-box; } button,input,select { font:inherit; }
+        button { cursor:pointer; padding:8px 13px; border:1px solid var(--divider-color,#ccd5dc); border-radius:7px;
+          background:var(--card-background-color,#fff); color:inherit; } button:disabled { opacity:.45; cursor:default; }
+        .primary { background:var(--primary-color,#007da8); color:var(--text-primary-color,#fff); border-color:transparent; }
+        .danger { color:var(--error-color,#b42532); } .error { color:var(--error-color,#b42532); }
+        input,select { color:inherit; background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#ccd5dc);
+          border-radius:6px; padding:7px 8px; min-width:0; } input[type=number] { width:76px; } input[type=checkbox] { accent-color:var(--primary-color,#007da8); }
+        header { display:flex; align-items:center; gap:12px; padding:18px 24px; border-bottom:1px solid var(--divider-color,#dce1e6);
+          background:var(--card-background-color,#fff); } h1 { margin:0; font-size:22px; } h2 { margin:0; font-size:17px; }
+        h3 { margin:0 0 12px; font-size:15px; } p { margin:8px 0; } .muted,.note { color:var(--secondary-text-color,#5c6b75); font-size:12px; }
+        .menu { border:0; padding:5px; background:transparent; font-size:21px; } #status { margin-left:auto; font-size:12px; text-align:right; }
+        main { max-width:1800px; padding:22px 24px 48px; margin:auto; } .toolbar,.tabs,.summary,.bulk { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+        .toolbar { margin-bottom:16px; justify-content:space-between; } .toolbar>div { display:flex; gap:8px; flex-wrap:wrap; }
+        .summary { margin-bottom:16px; } .pill { background:var(--card-background-color,#fff); padding:6px 12px; border-radius:16px; border:1px solid var(--divider-color,#dce1e6); font-size:12px; }
+        .tabs { margin-bottom:14px; } .tabs button[aria-selected=true] { color:var(--primary-color,#007da8); border-color:var(--primary-color,#007da8); }
+        .card { background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#dce1e6); border-radius:10px; overflow:hidden; }
+        .pad { padding:18px; } .bulk { margin:0 0 12px; } .bulk input[type=search] { margin-left:auto; min-width:220px; }
+        .scroll { overflow:auto; } table { width:100%; border-collapse:collapse; text-align:left; } th { font-size:11px; text-transform:uppercase; letter-spacing:.05em;
+          color:var(--secondary-text-color,#5c6b75); background:var(--secondary-background-color,#f7f9fa); white-space:nowrap; }
+        th,td { padding:10px 12px; border-bottom:1px solid var(--divider-color,#e6eaed); vertical-align:top; }
+        #fixtures { min-width:1120px; } #fixtures td { padding:10px 8px; } td .map { max-width:250px; margin-top:5px; line-height:1.7; }
+        .fixture-name { width:170px; } .entity { width:220px; } .profile { max-width:215px; } tr.selected { background:rgba(3,169,244,.06); }
+        #preview { margin-top:20px; } #preview h2 { margin-bottom:12px; } .warnings { color:var(--warning-color,#946500); white-space:pre-line; margin:12px 0; }
+        #shared-list { padding-left:20px; max-height:220px; overflow:auto; } #shared-ack { display:block; padding:12px 0; }
+        #channels { display:grid; grid-template-columns:repeat(32,minmax(0,1fr)); gap:3px; margin-top:14px; }
+        .slot { padding:5px 0; min-width:0; font-size:10px; border-radius:3px; height:30px; background:var(--secondary-background-color,#f7f9fa); }
+        .slot.used { background:#d4edf8; color:#104d68; } .slot.shared { background:#ffe5a2; color:#674900; }
+        .slot.mixed { background:#ffd9dd; color:#842837; } .slot.active { outline:2px solid var(--primary-color,#007da8); }
+        #slot-detail { margin-top:14px; min-height:44px; } #library { min-width:640px; } .library-layout { min-width:240px; }
+        dialog { color:inherit; background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#ccd5dc); border-radius:12px;
+          padding:22px; max-width:min(660px,calc(100vw - 24px)); width:600px; max-height:90vh; overflow:auto; }
+        dialog::backdrop { background:rgba(0,0,0,.4); } .fields { display:flex; flex-wrap:wrap; gap:14px; margin:14px 0; }
+        .field { display:flex; flex-direction:column; gap:5px; font-size:12px; flex:1; min-width:130px; }
+        .field input[type=number] { width:100%; } .actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:18px; }
+        .entity-list { max-height:330px; overflow:auto; margin-top:12px; border:1px solid var(--divider-color,#dce1e6); border-radius:7px; }
+        .entity-choice { display:flex; align-items:center; gap:9px; padding:10px; border-bottom:1px solid var(--divider-color,#e6eaed); }
+        .entity-choice:has(input:disabled) { opacity:.5; } .empty { padding:28px; text-align:center; color:var(--secondary-text-color,#5c6b75); }
+        @media(max-width:900px) { #channels { grid-template-columns:repeat(16,minmax(0,1fr)); } }
+        @media(max-width:600px) { header { padding:14px 12px; } main { padding:16px 12px 32px; } h1 { font-size:18px; }
+          #status { max-width:140px; } .bulk input[type=search] { width:100%; } #channels { grid-template-columns:repeat(8,minmax(0,1fr)); } }
+      </style>
+      <header><button class="menu" aria-label="Open sidebar">☰</button><div><h1>Art-Net Patch</h1>
+        <div class="muted">Fixtures · profiles · DMX addresses</div></div><span id="status" role="status">Loading…</span></header>
+      <main>
+        <div class="toolbar"><div><button id="add" class="primary">Add lights</button><button id="reload">Reload saved</button></div>
+          <div><button id="validate">Preview changes</button><button id="save" class="primary" disabled>Save patches</button></div></div>
+        <div class="summary" id="summary"></div>
+        <div class="tabs" role="tablist"><button role="tab" data-tab="fixtures">Fixtures</button><button role="tab" data-tab="library">Profile library</button>
+          <button role="tab" data-tab="universe">Universe map</button></div>
+        <section id="tab-fixtures"><div class="bulk"><span id="selection">0 selected</span><button id="allocate">Auto-patch selected</button>
+          <button id="unpatch">Unpatch selected</button><button id="remove" class="danger">Remove selected</button>
+          <input id="filter" type="search" aria-label="Filter fixtures" placeholder="Find a fixture, entity, or ID"></div>
+          <div class="card"><div class="scroll"><table id="fixtures"><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select visible fixtures"></th>
+            <th>Fixture ID</th><th>Name / HA target</th><th>Profile / channels</th><th>Patched</th><th>Universe</th><th>Start address</th><th>Parameter overrides</th>
+          </tr></thead><tbody></tbody></table></div><div id="empty" class="empty" hidden>No fixtures. Add lights to your fixture book.</div></div>
+          <p class="note">Edit a draft, preview the complete patch, then save. Unpatching keeps the fixture and its profile in the book.</p></section>
+        <section id="tab-library" hidden><div class="toolbar"><h2>Reusable parameter layouts</h2><button id="new-profile">Create profile</button></div>
+          <div class="card scroll"><table id="library"><thead><tr><th>Profile</th><th>Offsets from start</th><th>Footprint</th><th>Used by</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
+          <p class="note">Profiles define parameter offsets. CCT / HSL uses Color Mode: 0–127 CCT, 128–255 HSL. Editing a custom profile affects every fixture that uses it.</p></section>
+        <section id="tab-universe" class="card pad" hidden><div class="toolbar"><h2>512-channel universe</h2>
+          <label>Universe <input id="map-universe" type="number" min="0" max="32767" value="0" aria-label="Map universe"></label></div>
+          <p class="note">Blue: assigned · Amber: shared parameter · Red: mixed parameters sharing one channel. Select a slot to inspect its owners.</p>
+          <div id="channels"></div><div id="slot-detail" class="note">Select a DMX channel.</div></section>
+        <section id="preview" class="card pad" hidden><h2>Patch preview</h2><p class="note">This draft is not active until you save.</p>
+          <div id="warnings" class="warnings"></div><div class="scroll"><table><thead><tr><th>Fixture</th><th>Saved</th><th>Draft</th></tr></thead><tbody id="changes"></tbody></table></div>
+          <h3 style="margin-top:16px">Shared channels</h3><ul id="shared-list"></ul><label id="shared-ack"><input id="allow-shared" type="checkbox"> Allow the new or changed shared channels listed above</label>
+        </section>
+      </main><dialog id="dialog"></dialog>`;
+    this._built = true;
+    const q = (id) => this.shadowRoot.querySelector("#" + id);
+    this.shadowRoot.querySelector(".menu").onclick = () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", {bubbles:true,composed:true}));
+    q("reload").onclick = () => {
+      if (this._dirty) this._discardDialog(); else this._load(true);
+    };
+    q("validate").onclick = () => this._run(() => this._previewDraft());
+    q("save").onclick = () => this._run(() => this._save());
+    q("allow-shared").onchange = () => this._updateButtons();
+    q("add").onclick = () => this._addDialog();
+    q("allocate").onclick = () => this._allocateDialog();
+    q("unpatch").onclick = () => {
+      for (const fixture of this._fixtures) if (this._selected.has(fixture.fixture_id)) fixture.patch = null;
+      this._markDirty(); this._render();
+    };
+    q("remove").onclick = () => {
+      this._fixtures = this._fixtures.filter((fixture) => !this._selected.has(fixture.fixture_id));
+      this._selected.clear(); this._markDirty(); this._render();
+    };
+    q("filter").oninput = (event) => { this._filter = event.target.value.toLowerCase(); this._renderFixtures(); };
+    q("select-all").onchange = (event) => {
+      for (const fixture of this._visibleFixtures()) {
+        if (event.target.checked) this._selected.add(fixture.fixture_id); else this._selected.delete(fixture.fixture_id);
+      }
+      this._renderFixtures(); this._updateButtons();
+    };
+    q("new-profile").onclick = () => this._profileDialog();
+    q("map-universe").onchange = () => this._renderUniverse();
+    for (const tab of this.shadowRoot.querySelectorAll("[data-tab]")) tab.onclick = () => { this._tab = tab.dataset.tab; this._renderTabs(); };
+    this._updateButtons();
+  }
+  _allProfiles() {
+    return [...this._library.filter((item) => item.builtin), ...this._profiles.map((item) => ({
+      ...item, builtin:false, footprint:Math.max(...Object.values(item.channels)),
+    }))];
+  }
+  _profile(id) { return this._allProfiles().find((profile) => profile.id === id); }
+  _profileSelect(value) {
+    const select = node("select", null, "profile");
+    for (const profile of this._allProfiles()) {
+      const option = node("option", profile.name); option.value = profile.id; select.append(option);
+    }
+    select.value = value;
+    return select;
+  }
+  _effective(fixture) {
+    const profile = this._profile(fixture.profile_id);
+    return {
+      ...fixture, channels:fixture.patch && profile ? Object.fromEntries(Object.entries(profile.channels).map(([key, offset]) =>
+        [key, fixture.patch.overrides?.[key] ?? fixture.patch.address + offset - 1])) : {},
+    };
+  }
+  _fixtureName(fixture) { return fixture.name || this._entities.find((item) => item.entity_id === fixture.entity_id)?.name || fixture.entity_id; }
+  _visibleFixtures() {
+    return this._fixtures.filter((fixture) =>
+      (fixture.fixture_id + " " + this._fixtureName(fixture) + " " + fixture.entity_id).toLowerCase().includes(this._filter));
+  }
+  _render() {
+    const patched = this._fixtures.filter((fixture) => fixture.patch);
+    const summary = this.shadowRoot.querySelector("#summary");
+    summary.replaceChildren(...[
+      this._fixtures.length + " fixtures", patched.length + " patched",
+      new Set(patched.map((fixture) => fixture.patch.universe)).size + " universe(s)",
+      this._dirty ? "Unsaved draft" : "Saved configuration",
+    ].map((text) => node("span", text, "pill")));
+    this._renderFixtures(); this._renderLibrary(); this._renderUniverse(); this._renderPreview(); this._renderTabs(); this._updateButtons();
+  }
+  _renderTabs() {
+    for (const name of ["fixtures", "library", "universe"]) {
+      this.shadowRoot.querySelector("#tab-" + name).hidden = name !== this._tab;
+      this.shadowRoot.querySelector('[data-tab="' + name + '"]').setAttribute("aria-selected", String(name === this._tab));
+    }
+  }
+  _renderFixtures() {
+    const body = this.shadowRoot.querySelector("#fixtures tbody"); body.replaceChildren();
+    const visible = this._visibleFixtures();
+    for (const fixture of visible) {
+      const tr = node("tr"); tr.dataset.fid = fixture.fixture_id;
+      tr.classList.toggle("selected", this._selected.has(fixture.fixture_id));
+      const cells = Array.from({length:8}, () => tr.appendChild(node("td")));
+      const check = node("input"); check.type = "checkbox"; check.checked = this._selected.has(fixture.fixture_id);
+      check.setAttribute("aria-label", "Select fixture " + fixture.fixture_id);
+      check.onchange = () => {
+        if (check.checked) this._selected.add(fixture.fixture_id); else this._selected.delete(fixture.fixture_id);
+        tr.classList.toggle("selected", check.checked); this._updateButtons();
+      };
+      cells[0].append(check); cells[1].textContent = fixture.fixture_id;
+      const name = textInput(fixture.name, this._fixtureName(fixture)); name.className = "fixture-name";
+      name.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " name");
+      name.onchange = () => { fixture.name = name.value; this._markDirty(); };
+      const entity = node("select", null, "entity"); entity.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " entity");
+      const entities = this._entities.some((item) => item.entity_id === fixture.entity_id) ? this._entities :
+        [...this._entities, {entity_id:fixture.entity_id,name:fixture.entity_id + " (missing)"}];
+      for (const item of entities) { const option = node("option", item.name + " · " + item.entity_id); option.value = item.entity_id; entity.append(option); }
+      entity.value = fixture.entity_id;
+      entity.title = fixture.entity_id;
+      entity.onchange = () => { fixture.entity_id = entity.value; entity.title = entity.value; this._markDirty(); };
+      cells[2].append(name, node("div"), entity);
+      const profile = this._profileSelect(fixture.profile_id); profile.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " profile");
+      profile.onchange = () => {
+        fixture.profile_id = profile.value;
+        if (fixture.patch) fixture.patch.overrides = Object.fromEntries(Object.entries(fixture.patch.overrides || {})
+          .filter(([key]) => key in this._profile(profile.value).channels));
+        this._markDirty(); this._renderFixtures(); this._renderUniverse();
+      };
+      cells[3].append(profile, node("div", patchText(this._effective(fixture)), "note map"));
+      const enabled = node("input"); enabled.type = "checkbox"; enabled.checked = Boolean(fixture.patch);
+      enabled.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " patched");
+      enabled.onchange = () => {
+        fixture.patch = enabled.checked ? {universe:0,address:1,overrides:{}} : null;
+        this._markDirty(); this._render();
+      };
+      cells[4].append(enabled);
+      const universe = numberInput(fixture.patch?.universe ?? 0, 0, 32767);
+      const address = numberInput(fixture.patch?.address ?? 1, 1, 512);
+      for (const [key, input] of [["universe",universe],["address",address]]) {
+        input.disabled = !fixture.patch;
+        input.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " " + key);
+        input.onchange = () => {
+          fixture.patch[key] = Number(input.value);
+          this._markDirty();
+          cells[3].querySelector(".map").textContent = patchText(this._effective(fixture)); this._renderUniverse();
+        };
+      }
+      cells[5].append(universe); cells[6].append(address);
+      const overrides = button("Edit channels", () => this._overrideDialog(fixture)); overrides.disabled = !fixture.patch;
+      cells[7].append(overrides, node("div", Object.keys(fixture.patch?.overrides || {}).length + " overrides", "note"));
+      body.append(tr);
+    }
+    this.shadowRoot.querySelector("#empty").hidden = visible.length > 0;
+    const all = this.shadowRoot.querySelector("#select-all");
+    const count = visible.filter((fixture) => this._selected.has(fixture.fixture_id)).length;
+    all.checked = visible.length > 0 && count === visible.length; all.indeterminate = count > 0 && count < visible.length;
+  }
+  _renderLibrary() {
+    const body = this.shadowRoot.querySelector("#library tbody"); body.replaceChildren();
+    for (const profile of this._allProfiles()) {
+      const tr = node("tr"); const count = this._fixtures.filter((fixture) => fixture.profile_id === profile.id).length;
+      const actions = node("td");
+      if (profile.builtin) actions.textContent = "Built-in";
+      else {
+        const remove = button("Delete", () => {
+          this._profiles = this._profiles.filter((item) => item.id !== profile.id); this._markDirty(); this._render();
+        }, "danger");
+        remove.disabled = count > 0;
+        if (count) remove.title = "Choose another profile on these fixtures before deleting it.";
+        actions.append(button("Edit", () => this._profileDialog(profile)), remove);
+      }
+      tr.append(node("td", profile.name), node("td", Object.entries(profile.channels).map(([key,offset]) => offset + ": " + PARAMETERS[key]).join(" · "), "library-layout"),
+        node("td", profile.footprint), node("td", count + " fixtures"), actions); body.append(tr);
+    }
+  }
+  _renderUniverse() {
+    const universe = Number(this.shadowRoot.querySelector("#map-universe").value);
+    const owners = new Map();
+    for (const fixture of this._fixtures) if (fixture.patch?.universe === universe) {
+      for (const [parameter,address] of Object.entries(this._effective(fixture).channels)) {
+        if (!owners.has(address)) owners.set(address, []);
+        owners.get(address).push({fixture,parameter});
+      }
+    }
+    const grid = this.shadowRoot.querySelector("#channels"); grid.replaceChildren();
+    for (let address = 1; address <= 512; address++) {
+      const items = owners.get(address) || [];
+      const mixed = new Set(items.map((item) => item.parameter)).size > 1;
+      const slot = button(address, () => {
+        const detail = this.shadowRoot.querySelector("#slot-detail");
+        detail.replaceChildren(node("strong", "U" + universe + " · CH " + address));
+        if (!items.length) detail.append(node("div", "Available"));
+        for (const {fixture,parameter} of items) detail.append(node("div",
+          "#" + fixture.fixture_id + " " + this._fixtureName(fixture) + " · " + PARAMETERS[parameter]));
+        for (const cell of grid.children) cell.classList.remove("active");
+        slot.classList.add("active");
+      }, "slot" + (items.length ? mixed ? " mixed" : items.length > 1 ? " shared" : " used" : ""));
+      slot.title = "CH " + address + (items.length ? " · " + items.map(({fixture,parameter}) => "#" + fixture.fixture_id + " " + PARAMETERS[parameter]).join(" / ") : " · Available");
+      grid.append(slot);
+    }
+  }
+  _renderPreview() {
+    const preview = this.shadowRoot.querySelector("#preview"); preview.hidden = !this._preview;
+    if (!this._preview) return;
+    this.shadowRoot.querySelector("#warnings").textContent = this._preview.warnings.join("\n");
+    const changes = this.shadowRoot.querySelector("#changes"); changes.replaceChildren();
+    for (const change of this._preview.changes) {
+      const tr = node("tr");
+      const before = change.before; const after = change.after;
+      tr.append(node("td", "#" + change.fixture_id + " " + this._fixtureName(after || before)),
+        node("td", before ? before.entity_id + " · " + before.profile_name + " · " + patchText(before) : "New fixture"),
+        node("td", after ? after.entity_id + " · " + after.profile_name + " · " + patchText(after) : "Removed"));
+      changes.append(tr);
+    }
+    if (!this._preview.changes.length) { const tr = node("tr"); const td = node("td", "No fixture address changes. Profile-library edits will also be saved."); td.colSpan = 3; tr.append(td); changes.append(tr); }
+    const shared = this.shadowRoot.querySelector("#shared-list"); shared.replaceChildren();
+    for (const item of this._preview.sharing) shared.append(node("li",
+      "U" + item.universe + " · CH " + item.address + " · " +
+      item.owners.map((owner) => "#" + owner.fixture_id + " " + PARAMETERS[owner.parameter]).join(" / ") +
+      (item.kind === "mixed_parameters" ? " — Mixed parameters share this slot" : " — Shared parameter")));
+    if (!this._preview.sharing.length) shared.append(node("li", "No shared channels."));
+    this.shadowRoot.querySelector("#shared-ack").hidden = !this._preview.requires_shared_ack;
+    this.shadowRoot.querySelector("#allow-shared").checked = false;
+  }
+  _dialog(title) {
+    const dialog = this.shadowRoot.querySelector("#dialog"); dialog.replaceChildren(node("h2", title));
+    if (!dialog.open) dialog.showModal(); return dialog;
+  }
+  _dialogActions(dialog, label, action) {
+    const actions = node("div", null, "actions");
+    actions.append(button("Cancel", () => dialog.close()), button(label, action, "primary")); dialog.append(actions);
+  }
+  _discardDialog() {
+    const dialog = this._dialog("Discard unsaved draft?");
+    dialog.append(node("p", "Reload the configuration saved in Home Assistant."));
+    this._dialogActions(dialog, "Discard and reload", () => { dialog.close(); this._load(true); });
+  }
+  _addDialog() {
+    const dialog = this._dialog("Add lights to the fixture book");
+    const profile = this._profileSelect("hsl"); profile.setAttribute("aria-label", "New fixture profile");
+    const search = textInput("", "Find lights"); search.type = "search"; search.setAttribute("aria-label", "Find lights to add");
+    dialog.append(field("Profile", profile), field("Search", search));
+    const list = node("div", null, "entity-list");
+    const existing = new Set(this._fixtures.map((fixture) => fixture.entity_id));
+    const choices = [];
+    for (const entity of this._entities) {
+      const label = node("label", null, "entity-choice"); const check = node("input"); check.type = "checkbox"; check.disabled = existing.has(entity.entity_id);
+      label.append(check, node("span", entity.name + " · " + entity.entity_id));
+      label.dataset.search = (entity.name + " " + entity.entity_id).toLowerCase();
+      list.append(label); choices.push({entity,check,label});
+    }
+    search.oninput = () => { for (const item of choices) item.label.hidden = !item.label.dataset.search.includes(search.value.toLowerCase()); };
+    const selectAll = button("Select visible lights", () => { for (const item of choices) if (!item.label.hidden && !item.check.disabled) item.check.checked = true; });
+    dialog.append(selectAll, list, node("p", "New fixtures start unpatched. Select them in the table and use Auto-patch selected.", "note"));
+    this._dialogActions(dialog, "Add selected lights", () => {
+      const picked = choices.filter((item) => item.check.checked);
+      if (!picked.length) return;
+      let next = Math.max(0, ...this._fixtures.map((fixture) => fixture.fixture_id)) + 1;
+      this._selected.clear();
+      for (const {entity} of picked) {
+        this._fixtures.push({fixture_id:next,name:"",entity_id:entity.entity_id,profile_id:profile.value,patch:null});
+        this._selected.add(next++);
+      }
+      this._tab = "fixtures"; this._filter = ""; this.shadowRoot.querySelector("#filter").value = "";
+      dialog.close(); this._markDirty(); this._render();
+    });
+  }
+  _allocateDialog() {
+    const dialog = this._dialog("Auto-patch " + this._selected.size + " fixtures");
+    const universe = numberInput(0,0,32767); const address = numberInput(1,1,512); const gap = numberInput(0,0,511);
+    universe.setAttribute("aria-label","Allocation universe"); address.setAttribute("aria-label","Allocation start address"); gap.setAttribute("aria-label","Address gap");
+    const fields = node("div",null,"fields"); fields.append(field("Universe (zero-based)",universe),field("Start address",address),field("Address gap",gap));
+    const strategy = node("select");
+    for (const [value,text] of [["sequential","Sequential · skip occupied channels"],["shared","Linked · same start address"]]) { const option = node("option",text); option.value=value; strategy.append(option); }
+    strategy.setAttribute("aria-label","Allocation strategy");
+    dialog.append(fields,field("Allocation",strategy),node("p","Fixture-ID order. Sequential allocation keeps each profile in one universe. Repatching resets individual overrides on these fixtures.", "note"));
+    this._dialogActions(dialog,"Prepare patch",() => this._run(async () => {
+      const result = await this._request("auto",{allocation:{
+        fixture_ids:[...this._selected].sort((a,b)=>a-b),universe:Number(universe.value),address:Number(address.value),
+        gap:Number(gap.value),shared:strategy.value==="shared",
+      }});
+      this._dirty = true; dialog.close(); this._applyPreview(result);
+    }));
+  }
+  _overrideDialog(fixture) {
+    const dialog = this._dialog("Fixture #" + fixture.fixture_id + " · channel overrides");
+    dialog.append(node("p","Use 0 to inherit the profile offset. Absolute addresses allow individual parameters to share channels with other fixtures.", "note"));
+    const fields = node("div",null,"fields"); const inputs = {};
+    for (const [key,offset] of Object.entries(this._profile(fixture.profile_id).channels)) {
+      const input = numberInput(fixture.patch.overrides?.[key] || 0,0,512);
+      input.setAttribute("aria-label",PARAMETERS[key]+" override");
+      inputs[key]=input; fields.append(field(PARAMETERS[key]+" · default CH "+(fixture.patch.address+offset-1),input));
+    }
+    dialog.append(fields);
+    this._dialogActions(dialog,"Apply to draft",() => {
+      fixture.patch.overrides = Object.fromEntries(Object.entries(inputs).filter(([,input]) => Number(input.value)!==0).map(([key,input])=>[key,Number(input.value)]));
+      dialog.close(); this._markDirty(); this._render();
+    });
+  }
+  _profileDialog(profile = null) {
+    const dialog = this._dialog(profile ? "Edit profile" : "Create profile");
+    const name = textInput(profile?.name || ""); name.setAttribute("aria-label","Profile name");
+    dialog.append(field("Profile name",name),node("p","Offsets start at 1. Use 0 to omit a parameter. H, S, and L form a complete set.", "note"));
+    const fields = node("div",null,"fields"); const inputs={};
+    for (const [key,label] of Object.entries(PARAMETERS)) {
+      const input=numberInput(profile?.channels[key] || 0,0,512); input.setAttribute("aria-label",label+" offset");
+      inputs[key]=input; fields.append(field(label+" offset",input));
+    }
+    dialog.append(fields);
+    this._dialogActions(dialog,"Apply profile",() => this._run(async () => {
+      const updated={id:profile?.id || "custom_"+Date.now().toString(36),name:name.value,
+        channels:Object.fromEntries(Object.entries(inputs).filter(([,input])=>Number(input.value)!==0).map(([key,input])=>[key,Number(input.value)]))};
+      const profiles=[...this._profiles.filter((item)=>item.id!==updated.id),updated];
+      // Removed parameters also lose their overrides; effective channel changes are previewed.
+      const fixtures=clone(this._fixtures);
+      for (const fixture of fixtures) if (fixture.profile_id===updated.id && fixture.patch) {
+        fixture.patch.overrides=Object.fromEntries(Object.entries(fixture.patch.overrides || {}).filter(([key])=>key in updated.channels));
+      }
+      const result=await this._request("preview",{profiles,fixtures});
+      this._dirty=true; dialog.close(); this._applyPreview(result);
+    }));
+  }
+}
+if (!customElements.get("artnet-patch-manager")) customElements.define("artnet-patch-manager",ArtNetPatchManager);
