@@ -6,10 +6,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import PORT
+from .monitor import async_register_monitor, async_remove_monitor, async_setup_monitor
 from .receiver import ArtNetReceiver
 
 PLATFORMS = (Platform.SWITCH, Platform.BINARY_SENSOR)
 type ArtNetEntry = ConfigEntry[ArtNetReceiver]
+
+
+async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
+    """Set up the monitor transport before loading the receiver."""
+    await async_setup_monitor(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ArtNetEntry) -> bool:
@@ -22,6 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ArtNetEntry) -> bool:
     entry.runtime_data = receiver
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        await async_register_monitor(hass, receiver)
     except BaseException:
         await receiver.async_stop()
         raise
@@ -37,6 +45,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ArtNetEntry) -> bool:
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     await entry.runtime_data.async_stop()
+    async_remove_monitor(hass, entry.entry_id)
     return True
 
 

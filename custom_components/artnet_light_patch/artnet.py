@@ -73,9 +73,7 @@ class Patch:
         if brightness == 0:
             return OFF
 
-        if "hue" in level and (
-            "cct" not in level or level.get("color_mode", 0) >= HSL_MODE_MIN
-        ):
+        if self.color_mode(slots) == "HSL":
             lightness = level["lightness"] / 255
             if lightness == 0:
                 if "color_mode" not in level or brightness is None:
@@ -90,6 +88,20 @@ class Patch:
                 brightness = round(value * 255)
             return LightValues(brightness, hs=(hue, min(100, 100 * chroma / value)))
         return LightValues(brightness, cct=level.get("cct"))
+
+    def color_mode(self, slots: bytes) -> str | None:
+        """Identify the same color branch used to decode a complete frame."""
+        if len(slots) < max(self.channels.values()):
+            return None
+        if "hue" in self.channels and (
+            "cct" not in self.channels
+            or (
+                "color_mode" in self.channels
+                and slots[self.channels["color_mode"] - 1] >= HSL_MODE_MIN
+            )
+        ):
+            return "HSL"
+        return "CCT" if "cct" in self.channels else "Dimmer"
 
 
 def load_patches(saved: Iterable[Mapping]) -> list[Patch]:

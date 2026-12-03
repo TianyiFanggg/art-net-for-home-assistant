@@ -45,6 +45,16 @@ A Lightness value around `127–128` is suitable for testing saturated colors. A
 
 ## Live controls and troubleshooting
 
+### Live monitor
+
+After updating to 0.5.0 and restarting Home Assistant, open **Art-Net Monitor** in the sidebar as an administrator. The page streams a snapshot every 0.5 seconds while it is open. Select a light to inspect its assigned channel values, missing frame slots, selected CCT/HSL mode, decoded service data, actual commands, and HA-reported state. Search by the light's name or entity ID.
+
+The output column explains when control is released, Blackout is active, a light is unavailable, a frame is missing or too short, values are unchanged, or a command is waiting for the rate limit or retry. Each light keeps its most recent 20 commands in memory, including pending, accepted, failed, and cancelled calls, their service data, duration, and error text. History resets when Home Assistant restarts or the integration reloads.
+
+**HA accepted** means that the service call completed. **HA reported** shows the state and update time reported by the light's integration. The monitor reads existing receiver and HA state data; opening the page does not send light commands. Page refreshes are separate from the configured light output rate. Subscriptions stop when the page closes.
+
+### Receiver controls
+
 - **Art-Net Enable** starts off. Turning it on applies the latest valid frame. Turning it off releases DMX control and leaves the lights at their current settings. The receiver holds the current look if it receives no new frame for three seconds. Configure the sender to stream continuously or resend static frames periodically.
 - **Blackout** turns off the patched lights and takes priority over incoming Art-Net levels. Releasing it reapplies the sender's levels if Art-Net Enable is on and a recent frame is available. Other Home Assistant automations can also control the lights. Both switches start off after a Home Assistant restart.
 - **Art-Net Signal** shows that a valid ArtDmx frame arrived for a patched universe in the last three seconds. For a light to respond, the frame must include its highest assigned channel.

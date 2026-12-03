@@ -3,8 +3,11 @@
 import asyncio
 import logging
 import socket
+import time
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -12,7 +15,14 @@ from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .artnet import OFF, LightValues, Patch, decode_dmx, load_patches
-from .const import DEFAULT_RATE, DOMAIN, MAX_IN_FLIGHT, PORT, SIGNAL_TIMEOUT
+from .const import (
+    CHANNEL_LABELS,
+    DEFAULT_RATE,
+    DOMAIN,
+    MAX_IN_FLIGHT,
+    PORT,
+    SIGNAL_TIMEOUT,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,6 +53,8 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
         self._applied: dict[str, LightValues] = {}
         self._last_start: dict[str, float] = {}
         self._retry_after: dict[str, float] = {}
+        self._monitor_status: dict[str, str] = {}
+        self._commands: dict[str, deque[dict[str, Any]]] = {}
         self._generation = 0
         self._frames: dict[int, Frame] = {}
         self._sender: str | None = None
@@ -118,6 +130,13 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
             if entity_id in unchanged
         }
         self._patches = patches
+        active_entities = {patch.entity_id for patch in patches}
+        self._commands = {
+            entity_id: records
+            for entity_id, records in self._commands.items()
+            if entity_id in active_entities
+        }
+        self._monitor_status.clear()
         self._interval = 1 / options.get("rate", DEFAULT_RATE)
         self._wake.set()
 
@@ -206,35 +225,44 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
         candidates = []
         for patch in self._patches:
             entity_id = patch.entity_id
-            if entity_id in self._in_flight or now < self._retry_after.get(
-                entity_id, 0
-            ):
+            if entity_id in self._in_flight:
+                self._monitor_status[entity_id] = "sending"
+                continue
+            if now < self._retry_after.get(entity_id, 0):
+                self._monitor_status[entity_id] = "retry_wait"
                 continue
             values = (
                 OFF if self.blackout else patch.values(fresh.get(patch.universe, b""))
             )
             if values is None:
+                self._monitor_status[entity_id] = "waiting_input"
                 continue
             state = self.hass.states.get(entity_id)
             if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 # Reapply when a light becomes reachable again.
                 self._applied.pop(entity_id, None)
+                self._monitor_status[entity_id] = "unavailable"
                 continue
             if values.brightness is None and state.state != STATE_ON:
                 # Color-only patches take effect once the light is on.
                 self._applied.pop(entity_id, None)
+                self._monitor_status[entity_id] = "waiting_for_on"
                 continue
             if values == self._applied.get(entity_id):
+                self._monitor_status[entity_id] = "unchanged"
                 continue
             last_start = self._last_start.get(entity_id, -float("inf"))
             if values != OFF and now - last_start < self._interval:
+                self._monitor_status[entity_id] = "rate_limited"
                 continue
+            self._monitor_status[entity_id] = "queued"
             candidates.append((values != OFF, last_start, entity_id, state, values))
 
         # Put off commands first, then give the longest-waiting fixture a turn.
         candidates.sort(key=lambda item: item[:2])
         free = MAX_IN_FLIGHT - len(self._in_flight)
         for _, _, entity_id, state, values in candidates[:free]:
+            self._monitor_status[entity_id] = "sending"
             self._last_start[entity_id] = now
             self._in_flight[entity_id] = self.entry.async_create_task(
                 self.hass,
@@ -246,21 +274,159 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
     async def _apply(
         self, entity_id: str, state: State, values: LightValues, generation: int
     ) -> None:
+        started = self.hass.loop.time()
+        record: dict[str, Any] = {
+            "started_at": round(time.time() * 1000),
+            "action": None,
+            "data": None,
+            "status": "sending",
+            "duration_ms": None,
+            "error": None,
+        }
+        self._commands.setdefault(entity_id, deque(maxlen=20)).append(record)
         try:
             action, data = light_command(state, values)
+            record["action"] = "light." + action
+            record["data"] = {"entity_id": entity_id, **data}
             await self.hass.services.async_call(
                 "light", action, {"entity_id": entity_id, **data}, blocking=True
             )
+            record["status"] = "accepted"
             if generation == self._generation:
                 self._applied[entity_id] = values
                 self._retry_after.pop(entity_id, None)
+        except asyncio.CancelledError:
+            record["status"] = "cancelled"
+            raise
         except Exception as exc:
+            record["status"] = "error"
+            record["error"] = str(exc) or type(exc).__name__
             if generation == self._generation:
                 self._retry_after[entity_id] = self.hass.loop.time() + 1.0
             _LOGGER.debug("Light action for %s failed: %s", entity_id, exc)
         finally:
+            record["duration_ms"] = round((self.hass.loop.time() - started) * 1000)
+            if entity_id not in {patch.entity_id for patch in self._patches}:
+                self._commands.pop(entity_id, None)
             self._in_flight.pop(entity_id, None)
             self._wake.set()
+
+    @callback
+    def monitor_snapshot(self, selected_entity: str | None = None) -> dict[str, Any]:
+        """Read control state without writing to HA or scheduling light commands."""
+        now = self.hass.loop.time()
+        rows = []
+        for patch in self._patches:
+            entity_id = patch.entity_id
+            frame = self._frames.get(patch.universe)
+            age = max(0, now - frame.received) if frame else None
+            slots = frame.slots if frame else b""
+            if frame is None:
+                input_status = "no_frame"
+            elif age >= SIGNAL_TIMEOUT:
+                input_status = "stale"
+            elif len(slots) < max(patch.channels.values()):
+                input_status = "short_frame"
+            else:
+                input_status = "live"
+            state = self.hass.states.get(entity_id)
+            values = patch.values(slots)
+            decoded = None
+            if values is not None:
+                decoded = {
+                    "brightness": values.brightness,
+                    "hs_color": values.hs,
+                    "cct_value": values.cct,
+                    "action": None,
+                    "data": None,
+                    "error": None,
+                }
+                if state is not None:
+                    try:
+                        action, data = light_command(state, values)
+                        decoded.update(action="light." + action, data=data)
+                    except (KeyError, TypeError, ValueError) as exc:
+                        decoded["error"] = str(exc) or type(exc).__name__
+            status = self._monitor_status.get(entity_id, "queued")
+            if self.blackout:
+                status = "blackout"
+            elif not self.enabled:
+                status = "released"
+            elif entity_id in self._in_flight:
+                status = "sending"
+            elif input_status != "live":
+                status = input_status
+            elif state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                status = "unavailable"
+            history = self._commands.get(entity_id, ())
+            rows.append(
+                {
+                    "entity_id": entity_id,
+                    "name": state.name if state else entity_id,
+                    "universe": patch.universe,
+                    "input_status": input_status,
+                    "age_ms": round(age * 1000) if age is not None else None,
+                    "slot_count": len(slots),
+                    "sequence": frame.sequence if frame else None,
+                    "channels": [
+                        {
+                            "parameter": parameter,
+                            "label": CHANNEL_LABELS[parameter],
+                            "address": address,
+                            "value": slots[address - 1]
+                            if address <= len(slots)
+                            else None,
+                        }
+                        for parameter, address in sorted(
+                            patch.channels.items(), key=lambda item: item[1]
+                        )
+                    ],
+                    "unpatched": [
+                        label
+                        for parameter, label in CHANNEL_LABELS.items()
+                        if parameter not in patch.channels
+                    ],
+                    "mode": patch.color_mode(slots),
+                    "decoded": decoded,
+                    "output_status": status,
+                    "retry_in_ms": max(
+                        0, round((self._retry_after.get(entity_id, now) - now) * 1000)
+                    ),
+                    "last_command": dict(history[-1]) if history else None,
+                    "history": [dict(record) for record in reversed(history)]
+                    if entity_id == selected_entity
+                    else [],
+                    "reported": {
+                        "state": state.state,
+                        "updated_at": state.last_updated.isoformat(),
+                        "attributes": {
+                            key: state.attributes[key]
+                            for key in (
+                                "brightness",
+                                "color_mode",
+                                "hs_color",
+                                "rgb_color",
+                                "color_temp_kelvin",
+                            )
+                            if key in state.attributes
+                        },
+                    }
+                    if state
+                    else None,
+                }
+            )
+        return {
+            "available": True,
+            "entry_id": self.entry.entry_id,
+            "enabled": self.enabled,
+            "blackout": self.blackout,
+            "sender": self._sender,
+            "update_rate": round(1 / self._interval),
+            "fresh_universes": sum(
+                now - frame.received < SIGNAL_TIMEOUT for frame in self._frames.values()
+            ),
+            "fixtures": rows,
+        }
 
 
 def light_command(state: State, values: LightValues) -> tuple[str, dict]:
