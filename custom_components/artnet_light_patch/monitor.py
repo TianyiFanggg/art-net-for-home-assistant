@@ -111,7 +111,7 @@ async def async_register_monitor(hass: HomeAssistant, receiver: ArtNetReceiver) 
             hass,
             frontend_url_path=PANEL_PATH,
             webcomponent_name="artnet-light-monitor",
-            sidebar_title="Art-Net Monitor",
+            sidebar_title="HA DMX Link Monitor",
             sidebar_icon="mdi:monitor-eye",
             module_url=MODULE_URL,
             embed_iframe=False,
@@ -150,7 +150,7 @@ def websocket_subscribe_monitor(
     monitor = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if monitor is None:
         connection.send_error(
-            msg["id"], "not_loaded", "The Art-Net integration is not loaded."
+            msg["id"], "not_loaded", "HA DMX Link is not loaded."
         )
         return
     connection.send_result(msg["id"])

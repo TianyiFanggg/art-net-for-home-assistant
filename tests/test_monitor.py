@@ -108,6 +108,7 @@ class State:
 
 class Entry:
     entry_id = "receiver"
+    title = "Art-Net Light Patch"
 
     def __init__(self):
         self.options = {
@@ -365,6 +366,7 @@ class MonitorTests(unittest.IsolatedAsyncioTestCase):
             spec.loader.exec_module(integration)
             self.hass.http = SimpleNamespace(async_register_static_paths=AsyncMock())
             self.hass.config_entries = SimpleNamespace(
+                async_update_entry=Mock(),
                 async_forward_entry_setups=AsyncMock(),
                 async_unload_platforms=AsyncMock(return_value=True),
             )
@@ -375,6 +377,9 @@ class MonitorTests(unittest.IsolatedAsyncioTestCase):
             self.entry.async_on_unload = Mock()
             await integration.async_setup(self.hass, {})
             await integration.async_setup_entry(self.hass, self.entry)
+            self.hass.config_entries.async_update_entry.assert_called_once_with(
+                self.entry, title="HA DMX Link"
+            )
             self.assertEqual(command.call_count, 2)
             self.assertEqual(
                 register.call_args_list[0].kwargs["frontend_url_path"], "artnet-patch"
@@ -394,6 +399,11 @@ class MonitorTests(unittest.IsolatedAsyncioTestCase):
                 remove.call_args_list,
                 [call(self.hass, "artnet-monitor"), call(self.hass, "artnet-patch")],
             )
+            self.entry.title = "Juna lighting"
+            self.hass.config_entries.async_update_entry.reset_mock()
+            await integration.async_setup_entry(self.hass, self.entry)
+            self.hass.config_entries.async_update_entry.assert_not_called()
+            self.assertTrue(await integration.async_unload_entry(self.hass, self.entry))
 
 
 if __name__ == "__main__":

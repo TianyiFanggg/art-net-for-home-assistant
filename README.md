@@ -1,17 +1,21 @@
-# Art-Net Light Patch
+# HA DMX Link
 
 Patch Art-Net DMX channels directly to existing Home Assistant lights and light groups. The integration receives Art-Net over your local network. It was tested on Home Assistant Core 2026.11.0 and can be installed on Home Assistant Green.
+
+## Update to 0.6.1
+
+The integration is now named **HA DMX Link**. Repository: [TianyiFanggg/ha-dmx-link](https://github.com/TianyiFanggg/ha-dmx-link). Update the installed integration and restart Home Assistant to see the new name. Existing fixture books, profiles, patches, entity IDs, and panel URLs are preserved; the internal domain and installation folder remain `artnet_light_patch`. Default integration titles update automatically; custom titles are kept.
 
 ## Install on Home Assistant Green
 
 1. Extract the ZIP. Open the Home Assistant configuration directory (`/config`) using Samba Share or your existing file access method.
 2. Copy `custom_components/artnet_light_patch` to `/config/custom_components/artnet_light_patch`. Confirm that `manifest.json` is directly inside that folder.
-3. Restart Home Assistant. Go to **Settings → Devices & services → Add integration** and search for **Art-Net Light Patch**.
-4. Open **Art-Net Patch** in the sidebar as an administrator. Select **Add lights**, choose a reusable parameter profile, and select the existing lights or light groups to add. New fixtures start unpatched. Select them, use **Auto-patch selected**, review **Preview changes**, and select **Save patches**. Connection and rate settings remain under **Configure → Receiver settings**.
+3. Restart Home Assistant. Go to **Settings → Devices & services → Add integration** and search for **HA DMX Link**.
+4. Open **HA DMX Link** in the sidebar as an administrator. Select **Add lights**, choose a reusable parameter profile, and select the existing lights or light groups to add. New fixtures start unpatched. Select them, use **Auto-patch selected**, review **Preview changes**, and select **Save patches**. Connection and rate settings remain under **Configure → Receiver settings**.
 5. Set the sender's Art-Net destination to the Green's LAN IPv4 address on UDP port `6454`. Enter the destination manually to use unicast. Senders that require Art-Net discovery need `ArtPollReply` support.
-6. Open the **Art-Net Light Patch** device in Home Assistant. When **Art-Net Signal** shows a connection, turn on **Art-Net Enable**. For your first test, start with one light or one independent light group.
+6. Open the **HA DMX Link** device in Home Assistant. When **Art-Net Signal** shows a connection, turn on **Art-Net Enable**. For your first test, start with one light or one independent light group.
 
-To import patches from an earlier integration, go to **Settings → Devices & services** and disable the old entry from its three-dot menu to free UDP port 6454. Add **Art-Net Light Patch** and choose the previous entry under **Import previous patches**. The importer converts legacy addresses to individual parameter assignments. Each integration entry stores its own settings.
+To import patches from an earlier integration, go to **Settings → Devices & services** and disable the old entry from its three-dot menu to free UDP port 6454. Add **HA DMX Link** and choose the previous entry under **Import previous patches**. The importer converts legacy addresses to individual parameter assignments. Each integration entry stores its own settings.
 
 ## Manage versions with GitHub
 
@@ -19,7 +23,7 @@ The built-in Marketplace requires a **public** GitHub repository; its GitHub con
 
 ## Fixture and Patch Manager (0.6.0)
 
-**Art-Net Patch** separates three things:
+**HA DMX Link** separates three things:
 
 - **Fixture:** a stable Fixture ID, an optional display name, and one Home Assistant light or light-group entity. Changing an address keeps this identity. Each entity can be bound once.
 - **Profile:** a reusable personality defining supported parameters and their relative offsets. Built-in profiles are listed below. Create or edit custom layouts under **Profile library**. Editing a custom profile updates every fixture using it, with a preview before saving.
@@ -68,7 +72,7 @@ A Lightness value around `127–128` is suitable for testing saturated colors. A
 
 ### Live monitor
 
-After updating to 0.6.0 and restarting Home Assistant, open **Art-Net Monitor** in the sidebar as an administrator. The page streams a snapshot every 0.5 seconds while it is open. Select a light to inspect its assigned channel values, missing frame slots, selected CCT/HSL mode, decoded service data, actual commands, and HA-reported state. Search by the light's name or entity ID.
+After updating to 0.6.1 and restarting Home Assistant, open **HA DMX Link Monitor** in the sidebar as an administrator. The page streams a snapshot every 0.5 seconds while it is open. Select a light to inspect its assigned channel values, missing frame slots, selected CCT/HSL mode, decoded service data, actual commands, and HA-reported state. Search by the light's name or entity ID.
 
 The output column explains when control is released, Blackout is active, a light is unavailable, a frame is missing or too short, values are unchanged, or a command is waiting for the rate limit or retry. Each light keeps its most recent 20 commands in memory, including pending, accepted, failed, and cancelled calls, their service data, duration, and error text. History resets when Home Assistant restarts or the integration reloads.
 

@@ -1,7 +1,7 @@
 """Shared integration settings."""
 
 DOMAIN = "artnet_light_patch"
-NAME = "Art-Net Light Patch"
+NAME = "HA DMX Link"
 PORT = 6454
 DEFAULT_RATE = 5
 SIGNAL_TIMEOUT = 3.0

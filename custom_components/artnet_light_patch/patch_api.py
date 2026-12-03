@@ -97,7 +97,7 @@ async def async_register_patch_panel(hass: HomeAssistant, entry_id: str) -> None
         hass,
         frontend_url_path=PANEL_PATH,
         webcomponent_name="artnet-patch-manager",
-        sidebar_title="Art-Net Patch",
+        sidebar_title="HA DMX Link",
         sidebar_icon="mdi:table-edit",
         module_url=MODULE_URL,
         embed_iframe=False,
@@ -132,7 +132,7 @@ def websocket_patch(
     monitor = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if monitor is None:
         connection.send_error(
-            msg["id"], "not_loaded", "The Art-Net integration is not loaded."
+            msg["id"], "not_loaded", "HA DMX Link is not loaded."
         )
         return
     entry = monitor.receiver.entry

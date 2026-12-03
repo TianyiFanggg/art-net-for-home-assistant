@@ -2,15 +2,15 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add Art-Net Light Patch",
-        "description": "Listen for ArtDmx on UDP 6454. To bring over previous patches, disable the previous integration and select it below. After setup, manage fixtures and addresses in Art-Net Patch in the sidebar.",
+        "title": "Add HA DMX Link",
+        "description": "Listen for ArtDmx on UDP 6454. To bring over previous patches, disable the previous integration and select it below. After setup, manage fixtures and addresses in HA DMX Link in the sidebar.",
         "data": {
           "import_source": "Import previous patches (optional)"
         }
       }
     },
     "abort": {
-      "single_instance_allowed": "Art-Net Light Patch is already configured."
+      "single_instance_allowed": "HA DMX Link is already configured."
     },
     "error": {
       "disable_import_source": "Disable the previous integration in Devices & services to free UDP port 6454.",
@@ -20,8 +20,8 @@
   "options": {
     "step": {
       "init": {
-        "title": "Art-Net Light Patch",
-        "description": "Manage fixtures, reusable parameter profiles, and DMX addresses in Art-Net Patch.",
+        "title": "HA DMX Link",
+        "description": "Manage fixtures, reusable parameter profiles, and DMX addresses in HA DMX Link.",
         "menu_options": {
           "patch_manager": "Open Patch Manager",
           "receiver": "Receiver settings"
@@ -29,7 +29,7 @@
       },
       "patch_manager": {
         "title": "Patch Manager",
-        "description": "Open [Art-Net Patch](/artnet-patch) in the sidebar. Add lights to the fixture book, choose a profile, then allocate or edit DMX addresses. Preview the draft and select Save patches to apply it.",
+        "description": "Open [HA DMX Link](/artnet-patch) in the sidebar. Add lights to the fixture book, choose a profile, then allocate or edit DMX addresses. Preview the draft and select Save patches to apply it.",
         "menu_options": {
           "init": "Back"
         }

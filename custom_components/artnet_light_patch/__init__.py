@@ -1,11 +1,11 @@
-"""Art-Net Light Patch integration."""
+"""HA DMX Link integration."""
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 
-from .const import PORT
+from .const import NAME, PORT
 from .monitor import async_register_monitor, async_remove_monitor, async_setup_monitor
 from .receiver import ArtNetReceiver
 
@@ -21,6 +21,8 @@ async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ArtNetEntry) -> bool:
     """Start the listener and load its control and status entities."""
+    if entry.title == "Art-Net Light Patch":
+        hass.config_entries.async_update_entry(entry, title=NAME)
     receiver = ArtNetReceiver(hass, entry)
     try:
         await receiver.async_start()

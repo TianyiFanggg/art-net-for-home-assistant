@@ -175,7 +175,7 @@ class ArtNetLightMonitor extends HTMLElement {
           .toolbar { flex-wrap:wrap; } input { width:100%; } }
       </style>
       <header><button class="menu" aria-label="Open sidebar">☰</button>
-        <div><h1>Art-Net Monitor</h1><div class="subtitle">DMX input · decoded targets · Home Assistant feedback</div></div>
+        <div><h1>HA DMX Link Monitor</h1><div class="subtitle">DMX input · decoded targets · Home Assistant feedback</div></div>
         <span id="status" role="status">Connecting…</span></header>
       <main><div class="summary"><span class="pill" id="control"></span><span class="pill" id="sender"></span>
           <span class="pill" id="universes"></span><span class="pill" id="rate"></span></div>

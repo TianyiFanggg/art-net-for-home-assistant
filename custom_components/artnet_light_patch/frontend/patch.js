@@ -218,7 +218,7 @@ class ArtNetPatchManager extends HTMLElement {
         @media(max-width:600px) { header { padding:14px 12px; } main { padding:16px 12px 32px; } h1 { font-size:18px; }
           #status { max-width:140px; } .bulk input[type=search] { width:100%; } #channels { grid-template-columns:repeat(8,minmax(0,1fr)); } }
       </style>
-      <header><button class="menu" aria-label="Open sidebar">☰</button><div><h1>Art-Net Patch</h1>
+      <header><button class="menu" aria-label="Open sidebar">☰</button><div><h1>HA DMX Link</h1>
         <div class="muted">Fixtures · profiles · DMX addresses</div></div><span id="status" role="status">Loading…</span></header>
       <main>
         <div class="toolbar"><div><button id="add" class="primary">Add lights</button><button id="reload">Reload saved</button></div>

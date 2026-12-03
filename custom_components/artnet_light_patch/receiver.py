@@ -71,7 +71,7 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
             lambda: self, local_addr=("0.0.0.0", PORT), family=socket.AF_INET
         )
         self._runner = self.entry.async_create_background_task(
-            self.hass, self._run(), "Art-Net Light Patch output"
+            self.hass, self._run(), "HA DMX Link output"
         )
 
     async def async_stop(self, _event=None) -> None:
@@ -273,7 +273,7 @@ class ArtNetReceiver(asyncio.DatagramProtocol):
             self._in_flight[entity_id] = self.entry.async_create_task(
                 self.hass,
                 self._apply(entity_id, state, values, self._generation),
-                f"Art-Net Light Patch {entity_id}",
+                f"HA DMX Link {entity_id}",
                 eager_start=False,
             )
 
