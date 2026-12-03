@@ -2,18 +2,18 @@
 
 Patch Art-Net DMX channels directly to existing Home Assistant lights and light groups. The integration receives Art-Net over your local network. It was tested on Home Assistant Core 2026.11.0 and can be installed on Home Assistant Green.
 
-## Update to 0.6.2
+## Update to 0.6.3
 
 The integration is now named **HA DMX Link**. Repository: [TianyiFanggg/ha-dmx-link](https://github.com/TianyiFanggg/ha-dmx-link). Update the installed integration and restart Home Assistant to see the new name. Existing fixture books, profiles, patches, entity IDs, and panel URLs are preserved; the internal domain and installation folder remain `artnet_light_patch`. Default integration titles update automatically; custom titles are kept.
 
-The Add lights dialog now uses Home Assistant's native target selector, including entities, devices, areas, floors, labels, and exclusions. HA resolves the selected targets to individual lights when you add them; existing fixtures are skipped. Light groups remain a single entity. Selections create an unpatched draft; **Save patches** remains the step that persists changes. The per-fixture light binding also uses HA's native entity selector. Refresh the browser after updating.
+The Add lights dialog now uses Home Assistant's native target selector, including entities, devices, areas, floors, labels, and exclusions. HA resolves the selected targets to individual lights when you add them; existing fixtures are skipped. Light groups remain a single entity. In the same dialog, choose the mode/profile, universe, start address, gap, and allocation method. Review or edit each light’s parameter channels, then select **Patch** to add the configured lights to the draft. **Save patches** remains the step that persists and activates changes. The fixture table shows a read-only patch status instead of a Patched checkbox. The per-fixture light binding also uses HA's native entity selector. Refresh the browser after updating.
 
 ## Install on Home Assistant Green
 
 1. Extract the ZIP. Open the Home Assistant configuration directory (`/config`) using Samba Share or your existing file access method.
 2. Copy `custom_components/artnet_light_patch` to `/config/custom_components/artnet_light_patch`. Confirm that `manifest.json` is directly inside that folder.
 3. Restart Home Assistant. Go to **Settings → Devices & services → Add integration** and search for **HA DMX Link**.
-4. Open **HA DMX Link** in the sidebar as an administrator. Select **Add lights**, choose a reusable parameter profile, and select the existing lights or light groups to add. New fixtures start unpatched. Select them, use **Auto-patch selected**, review **Preview changes**, and select **Save patches**. Connection and rate settings remain under **Configure → Receiver settings**.
+4. Open **HA DMX Link** in the sidebar as an administrator. Select **Add lights**, choose the existing lights or light groups, select a mode/profile, and configure the DMX channels in the same dialog. Select **Patch**, review the resulting preview, and select **Save patches**. Connection and rate settings remain under **Configure → Receiver settings**.
 5. Set the sender's Art-Net destination to the Green's LAN IPv4 address on UDP port `6454`. Enter the destination manually to use unicast. Senders that require Art-Net discovery need `ArtPollReply` support.
 6. Open the **HA DMX Link** device in Home Assistant. When **Art-Net Signal** shows a connection, turn on **Art-Net Enable**. For your first test, start with one light or one independent light group.
 
@@ -44,7 +44,7 @@ For example, three **Dimmer + HSL** fixtures patched from U0 CH1 use CH1–4, CH
 
 ### Allocation and shared channels
 
-Add multiple lights at once, then select fixtures and choose **Auto-patch selected**. Sequential allocation follows Fixture-ID order, skips occupied channels, supports an address gap, and moves a whole fixture to the next universe when it cannot fit before CH512. **Linked · same start address** deliberately patches selected fixtures to the same block.
+The Add lights dialog can configure multiple lights at once. Choose the allocation and edit the resulting per-light parameter channels before selecting **Patch**. To repatch existing fixtures, select them in the table and choose **Auto-patch selected**. Sequential allocation follows Fixture-ID order, skips occupied channels, supports an address gap, and moves a whole fixture to the next universe when it cannot fit before CH512. **Linked · same start address** deliberately patches selected fixtures to the same block.
 
 **Edit channels** provides absolute overrides for individual parameters. Set three fixtures' Dimmer overrides to CH1 to control all three from one fader while retaining separate CCT or HSL addresses. Use 0 in the override dialog to inherit the profile's relative address. Parameters on the same fixture must use distinct addresses.
 

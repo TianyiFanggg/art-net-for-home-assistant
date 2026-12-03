@@ -255,6 +255,9 @@ class ArtNetPatchManager extends HTMLElement {
         #slot-detail { margin-top:14px; min-height:44px; } #library { min-width:640px; } .library-layout { min-width:240px; }
         dialog { color:inherit; background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#ccd5dc); border-radius:12px;
           padding:22px; max-width:min(660px,calc(100vw - 24px)); width:600px; max-height:90vh; overflow:auto; }
+        dialog.add-patch { width:1000px; max-width:calc(100vw - 24px); }
+        #add-channels { margin-top:14px; } #add-channels th,#add-channels td { padding:8px; }
+        #add-channels input { width:76px; } #add-channels .light { min-width:180px; }
         dialog::backdrop { background:rgba(0,0,0,.4); } .fields { display:flex; flex-wrap:wrap; gap:14px; margin:14px 0; }
         .field { display:flex; flex-direction:column; gap:5px; font-size:12px; flex:1; min-width:130px; }
         .field input[type=number] { width:100%; } .actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:18px; }
@@ -275,7 +278,7 @@ class ArtNetPatchManager extends HTMLElement {
           <button id="unpatch">Unpatch selected</button><button id="remove" class="danger">Remove selected</button>
           <input id="filter" type="search" aria-label="Filter fixtures" placeholder="Find a fixture, entity, or ID"></div>
           <div class="card"><div class="scroll"><table id="fixtures"><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select visible fixtures"></th>
-            <th>Fixture ID</th><th>Name / HA target</th><th>Profile / channels</th><th>Patched</th><th>Universe</th><th>Start address</th><th>Parameter overrides</th>
+            <th>Fixture ID</th><th>Name / HA target</th><th>Profile / channels</th><th>Status</th><th>Universe</th><th>Start address</th><th>Parameter overrides</th>
           </tr></thead><tbody></tbody></table></div><div id="empty" class="empty" hidden>No fixtures. Add lights to your fixture book.</div></div>
           <p class="note">Edit a draft, preview the complete patch, then save. Unpatching keeps the fixture and its profile in the book.</p></section>
         <section id="tab-library" hidden><div class="toolbar"><h2>Reusable parameter layouts</h2><button id="new-profile">Create profile</button></div>
@@ -408,13 +411,7 @@ class ArtNetPatchManager extends HTMLElement {
         this._markDirty(); this._renderFixtures(); this._renderUniverse();
       };
       cells[3].append(profile, node("div", patchText(this._effective(fixture)), "note map"));
-      const enabled = node("input"); enabled.type = "checkbox"; enabled.checked = Boolean(fixture.patch);
-      enabled.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " patched");
-      enabled.onchange = () => {
-        fixture.patch = enabled.checked ? {universe:0,address:1,overrides:{}} : null;
-        this._markDirty(); this._render();
-      };
-      cells[4].append(enabled);
+      cells[4].append(node("span", fixture.patch ? "Patched" : "Unpatched", "note"));
       const universe = numberInput(fixture.patch?.universe ?? 0, 0, 32767);
       const address = numberInput(fixture.patch?.address ?? 1, 1, 512);
       for (const [key, input] of [["universe",universe],["address",address]]) {
@@ -505,6 +502,7 @@ class ArtNetPatchManager extends HTMLElement {
   }
   _dialog(title) {
     const dialog = this.shadowRoot.querySelector("#dialog"); dialog.replaceChildren(node("h2", title));
+    dialog.classList.remove("add-patch");
     if (!dialog.open) dialog.showModal(); return dialog;
   }
   _dialogActions(dialog, label, action) {
@@ -518,8 +516,17 @@ class ArtNetPatchManager extends HTMLElement {
   }
   async _addDialog() {
     await ensureHASelectors();
-    const dialog = this._dialog("Add lights to the fixture book");
+    const dialog = this._dialog("Add lights and patch channels");
+    dialog.classList.add("add-patch");
     const profile = this._profileSelect("hsl"); profile.setAttribute("aria-label", "New fixture profile");
+    const universe = numberInput(0,0,32767); const address = numberInput(1,1,512); const gap = numberInput(0,0,511);
+    universe.setAttribute("aria-label","New lights universe"); address.setAttribute("aria-label","New lights start address"); gap.setAttribute("aria-label","New lights address gap");
+    const allocationFields = node("div",null,"fields");
+    allocationFields.append(field("Mode / profile",profile),field("Universe (zero-based)",universe),field("Start address",address),field("Address gap",gap));
+    const strategy = node("select"); strategy.setAttribute("aria-label","New lights allocation");
+    for (const [value,text] of [["sequential","Sequential · skip occupied channels"],["shared","Linked · same start address"]]) {
+      const option = node("option",text); option.value=value; strategy.append(option);
+    }
     const picker = node("ha-selector");
     picker.hass = this._hass;
     picker.selector = {target: {entity: {domain: "light"}, primary_entities_only: true}};
@@ -528,15 +535,72 @@ class ArtNetPatchManager extends HTMLElement {
     const selection = node("p", "Choose lights using Home Assistant's target selector.", "note");
     selection.id = "target-selection";
     const existing = new Set(this._fixtures.map((fixture) => fixture.entity_id));
-    let picked = []; let generation = 0;
+    let picked = []; let generation = 0; let allocationGeneration = 0;
+    let pending = null; let pendingIds = [];
+    const channels = node("div",null,"scroll"); channels.id = "add-channels"; channels.hidden = true;
+    const allocationStatus = node("p","","note"); allocationStatus.id = "add-allocation-status";
     const knownLights = new Set(this._entities.map((entity) => entity.entity_id));
-    dialog.append(field("Profile", profile), picker, selection, node("p",
-      "Areas, devices, floors, and labels are expanded to individual lights when added. Existing fixtures are skipped. New fixtures start unpatched.", "note"));
+    dialog.append(picker, selection, allocationFields, field("Allocation",strategy), allocationStatus, channels, node("p",
+      "Patch adds these lights to the draft. Use Save patches to activate them. Changing the mode or allocation resets channel edits.", "note"));
+    const prepare = async () => {
+      const current = ++allocationGeneration;
+      pending = null; pendingIds = []; patchButton.disabled = true; channels.hidden = true;
+      dialog.querySelector(".dialog-error")?.remove();
+      allocationStatus.classList.remove("error"); allocationStatus.textContent = "";
+      if (!picked.length) return;
+      allocationStatus.textContent = "Preparing channel assignments…";
+      const firstId = Math.max(0, ...this._fixtures.map((fixture) => fixture.fixture_id)) + 1;
+      const ids = picked.map((_,index) => firstId+index);
+      const additions = picked.map((entityId,index) => ({
+        fixture_id:ids[index],name:"",entity_id:entityId,profile_id:profile.value,patch:null,
+      }));
+      try {
+        const result = await this._request("auto",{
+          fixtures:[...clone(this._fixtures),...additions],
+          allocation:{fixture_ids:ids,universe:Number(universe.value),address:Number(address.value),
+            gap:Number(gap.value),shared:strategy.value==="shared"},
+        });
+        if (current !== allocationGeneration || !dialog.open || !picker.isConnected) return;
+        pending = result.fixtures; pendingIds = ids;
+        const parameters = Object.keys(this._profile(profile.value).channels);
+        const table = node("table"); const head = node("thead"); const header = node("tr");
+        header.append(node("th","Light"),node("th","Patch"),...parameters.map((key)=>node("th",PARAMETERS[key])));
+        head.append(header); table.append(head);
+        const body = node("tbody");
+        for (const fixture of pending.filter((item)=>ids.includes(item.fixture_id))) {
+          const row = node("tr");
+          const light = node("td",this._fixtureName(fixture),"light");
+          light.append(node("div",fixture.entity_id,"note"));
+          row.append(light,node("td","U"+fixture.patch.universe+" · CH "+fixture.patch.address));
+          for (const key of parameters) {
+            const defaultAddress = fixture.patch.address + this._profile(fixture.profile_id).channels[key]-1;
+            const input = numberInput(defaultAddress,1,512);
+            input.setAttribute("aria-label",fixture.entity_id+" "+PARAMETERS[key]+" channel");
+            input.onchange = () => {
+              dialog.querySelector(".dialog-error")?.remove();
+              const value = Number(input.value);
+              if (value === defaultAddress) delete fixture.patch.overrides[key];
+              else fixture.patch.overrides[key] = value;
+            };
+            const cell = node("td"); cell.append(input); row.append(cell);
+          }
+          body.append(row);
+        }
+        table.append(body); channels.replaceChildren(table); channels.hidden = false;
+        allocationStatus.textContent = "Channel assignments ready · edit any channel before patching.";
+        patchButton.disabled = false;
+      } catch (error) {
+        if (current !== allocationGeneration || !dialog.open || !picker.isConnected) return;
+        allocationStatus.textContent = error.message || String(error); allocationStatus.classList.add("error");
+      }
+    };
+    for (const input of [profile,universe,address,gap,strategy]) input.onchange = prepare;
     picker.addEventListener("value-changed", async (event) => {
       event.stopPropagation();
       const current = ++generation;
       const target = clone(event.detail.value || {});
-      picker.value = target; picked = []; add.disabled = true;
+      picker.value = target; picked = []; pending = null; pendingIds = []; ++allocationGeneration;
+      patchButton.disabled = true; channels.hidden = true; allocationStatus.textContent = "";
       selection.classList.remove("error");
       const hasSelection = ["entity_id", "device_id", "area_id", "floor_id", "label_id"].some((key) =>
         Array.isArray(target[key]) ? target[key].length : Boolean(target[key]));
@@ -552,28 +616,26 @@ class ArtNetPatchManager extends HTMLElement {
         picked = lights.filter((id) => !existing.has(id));
         const skipped = lights.length - picked.length;
         selection.textContent = picked.length + " new light(s)" + (skipped ? " · " + skipped + " already in the fixture book" : "");
-        add.disabled = !picked.length;
+        await prepare();
       } catch (error) {
         if (current !== generation || !dialog.open || !picker.isConnected) return;
         selection.textContent = error.message || String(error); selection.classList.add("error");
       }
     });
-    this._dialogActions(dialog, "Add selected lights", () => {
-      if (!picked.length) return;
-      let next = Math.max(0, ...this._fixtures.map((fixture) => fixture.fixture_id)) + 1;
-      this._selected.clear();
+    this._dialogActions(dialog, "Patch", () => this._run(async () => {
+      if (!pending) return;
+      const result = await this._request("preview",{fixtures:pending});
       for (const entityId of picked) {
         if (!this._entities.some((item) => item.entity_id === entityId)) this._entities.push({
           entity_id: entityId, name: this._hass.states?.[entityId]?.attributes.friendly_name || entityId,
         });
-        this._fixtures.push({fixture_id:next,name:"",entity_id:entityId,profile_id:profile.value,patch:null});
-        this._selected.add(next++);
       }
+      this._selected = new Set(pendingIds);
       this._tab = "fixtures"; this._filter = ""; this.shadowRoot.querySelector("#filter").value = "";
-      dialog.close(); this._markDirty(); this._render();
-    });
-    const add = dialog.querySelector(".actions .primary");
-    add.disabled = true;
+      dialog.close(); this._dirty = true; this._applyPreview(result);
+    }));
+    const patchButton = dialog.querySelector(".actions .primary");
+    patchButton.disabled = true;
   }
   _allocateDialog() {
     const dialog = this._dialog("Auto-patch " + this._selected.size + " fixtures");
