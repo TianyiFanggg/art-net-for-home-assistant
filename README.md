@@ -1,8 +1,18 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="custom_components/artnet_light_patch/brand/dark_icon@2x.png">
+  <source media="(prefers-color-scheme: light)" srcset="custom_components/artnet_light_patch/brand/icon@2x.png">
+  <img alt="HA DMX Link: house with DMX lettering" src="custom_components/artnet_light_patch/brand/icon@2x.png" width="160" height="160">
+</picture>
+
 # HA DMX Link
 
 Patch Art-Net DMX channels directly to existing Home Assistant lights and light groups. The integration receives Art-Net over your local network. It was tested on Home Assistant Core 2026.11.0 and can be installed on Home Assistant Green.
 
-## Update to 0.6.3
+## Update to 0.6.4
+
+Adds the house + DMX logo, with standard and high-resolution icons for light and dark themes. Update the integration and restart Home Assistant to load the bundled brand images. Home Assistant 2026.3+ supports local integration icons; Marketplace in Home Assistant 2026.11+ supports these icons too. Older HACS versions may still show a placeholder because they use the old icon CDN ([upstream issue](https://github.com/hacs/integration/issues/5171)).
+
+## Changes in 0.6.3
 
 The integration is now named **HA DMX Link**. Repository: [TianyiFanggg/ha-dmx-link](https://github.com/TianyiFanggg/ha-dmx-link). Update the installed integration and restart Home Assistant to see the new name. Existing fixture books, profiles, patches, entity IDs, and panel URLs are preserved; the internal domain and installation folder remain `artnet_light_patch`. Default integration titles update automatically; custom titles are kept.
 
