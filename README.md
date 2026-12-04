@@ -22,7 +22,11 @@ Requires **Home Assistant 2026.11.0 or newer**. This is a community integration 
 The link works before catalog approval; it offers to add this as a custom repository. New releases are available through Marketplace / HACS updates. After updating, restart Home Assistant and refresh the browser to load the new panels.
 <!-- ha-marketplace:exclude-end -->
 
-## Update to 0.6.6
+## Update to 0.6.7
+
+Prepares the integration for Marketplace / HACS catalog submission with automated HACS and hassfest checks, an MIT license, and installation instructions. Declares the HTTP dependency and UI-only configuration schema required by Home Assistant validation. The supported Home Assistant version is 2026.11.0 or newer. Restart Home Assistant after updating.
+
+## Changes in 0.6.6
 
 Patch settings now have a separate **Channel assignment** selector: **Start address + overrides** (the existing workflow) or **Fully custom**. It is separate from the mode/profile dropdown. Update the integration, restart Home Assistant, and refresh the browser.
 

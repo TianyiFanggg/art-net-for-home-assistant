@@ -6,6 +6,7 @@
   ],
   "config_flow": true,
   "dependencies": [
+    "http",
     "light",
     "panel_custom",
     "websocket_api"
@@ -14,5 +15,5 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/TianyiFanggg/ha-dmx-link/issues",
-  "version": "0.6.6"
+  "version": "0.6.7"
 }

@@ -64,6 +64,10 @@ module(
     callback=lambda function: function,
 )
 module("homeassistant.helpers")
+module(
+    "homeassistant.helpers.config_validation",
+    config_entry_only_config_schema=Mock(),
+)
 module("homeassistant.helpers.dispatcher", async_dispatcher_send=lambda *_args: None)
 module("homeassistant.components")
 module("homeassistant.components.frontend", async_remove_panel=lambda *_args: None)

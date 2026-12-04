@@ -4,10 +4,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 
-from .const import NAME, PORT
+from .const import DOMAIN, NAME, PORT
 from .monitor import async_register_monitor, async_remove_monitor, async_setup_monitor
 from .receiver import ArtNetReceiver
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = (Platform.SWITCH, Platform.BINARY_SENSOR)
 type ArtNetEntry = ConfigEntry[ArtNetReceiver]
