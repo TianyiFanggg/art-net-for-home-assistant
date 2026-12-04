@@ -14,5 +14,5 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/TianyiFanggg/ha-dmx-link/issues",
-  "version": "0.6.4"
+  "version": "0.6.5"
 }
