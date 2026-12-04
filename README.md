@@ -142,3 +142,9 @@ The three commands test warm white at half brightness, cool white at half bright
 ## License
 
 [MIT](LICENSE), copyright 2026 Tianyi Fang.
+
+## Art-Net acknowledgement
+
+Art-Net™ Designed by and Copyright Artistic Licence Engineering Ltd
+
+[Art-Net protocol and usage conditions](https://art-net.org.uk/).
