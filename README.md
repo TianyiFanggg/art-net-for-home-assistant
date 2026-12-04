@@ -1,12 +1,16 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="custom_components/artnet_light_patch/brand/dark_icon@2x.png">
   <source media="(prefers-color-scheme: light)" srcset="custom_components/artnet_light_patch/brand/icon@2x.png">
-  <img alt="HA DMX Link: house with DMX lettering" src="custom_components/artnet_light_patch/brand/icon@2x.png" width="160" height="160">
+  <img alt="HA DMX Link: 5×5 DMX universe grid with a house shape and one shared channel" src="custom_components/artnet_light_patch/brand/icon@2x.png" width="160" height="160">
 </picture>
 
 # HA DMX Link
 
 Patch Art-Net DMX channels directly to existing Home Assistant lights and light groups. The integration receives Art-Net over your local network. It was tested on Home Assistant Core 2026.11.0 and can be installed on Home Assistant Green.
+
+## Update to 0.6.5
+
+New logo (3c "Full Universe"): a 5×5 channel grid where the assigned channels (blue) form a house, with one shared channel in amber. The bundled `brand/` icons for light and dark themes are replaced; no DMX or patch behaviour changed. Update the integration and restart Home Assistant to load the new icons. The source SVGs are in `docs/branding/`.
 
 ## Update to 0.6.4
 
