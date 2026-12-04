@@ -8,6 +8,20 @@
 
 Patch Art-Net DMX channels directly to existing Home Assistant lights and light groups. The integration receives Art-Net over your local network. It was tested on Home Assistant Core 2026.11.0 and can be installed on Home Assistant Green.
 
+Requires **Home Assistant 2026.11.0 or newer**. This is a community integration installed in `custom_components/artnet_light_patch`.
+
+<!-- ha-marketplace:exclude-start -->
+## Install with Marketplace / HACS
+
+[![Open HA DMX Link in your Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=TianyiFanggg&repository=ha-dmx-link&category=integration)
+
+1. Use the button above, or open **Settings → Marketplace → Add from link** and enter `https://github.com/TianyiFanggg/ha-dmx-link`. In HACS, add the same URL under **Custom repositories** with type **Integration**.
+2. Install the latest release and restart Home Assistant if prompted.
+3. Go to **Settings → Devices & services → Add integration** and search for **HA DMX Link**. Open its sidebar panel to patch your lights.
+
+The link works before catalog approval; it offers to add this as a custom repository. New releases are available through Marketplace / HACS updates. After updating, restart Home Assistant and refresh the browser to load the new panels.
+<!-- ha-marketplace:exclude-end -->
+
 ## Update to 0.6.6
 
 Patch settings now have a separate **Channel assignment** selector: **Start address + overrides** (the existing workflow) or **Fully custom**. It is separate from the mode/profile dropdown. Update the integration, restart Home Assistant, and refresh the browser.
@@ -120,3 +134,7 @@ python3 tools/send_artdmx.py 192.168.1.50 0 11=0 32=255
 ```
 
 The three commands test warm white at half brightness, cool white at half brightness, and off. **Art-Net Signal** goes off about three seconds after the sender stops. In Chataigne, you can also run a slow dimmer fade and color-temperature sweep to check the fixtures' response and synchronization.
+
+## License
+
+[MIT](LICENSE), copyright 2026 Tianyi Fang.
