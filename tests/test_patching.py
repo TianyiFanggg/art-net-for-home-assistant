@@ -36,6 +36,80 @@ def fixture(key, profile="hsl", universe=None, address=1, overrides=None):
 
 
 class PatchingTests(unittest.TestCase):
+    def test_fully_custom_channels_are_absolute_and_survive_unpatch_reload(self):
+        custom = {
+            **fixture(1, "hsl", 2, 510),
+            "channel_mode": "custom",
+            "custom_channels": {"dimmer": 512, "cct": 7},
+        }
+        original = deepcopy(custom)
+        result = compile_config([custom], [])
+        self.assertEqual(result["patches"][0]["channels"], custom["custom_channels"])
+        self.assertEqual(custom, original)
+        stored = {
+            "fixtures": result["fixtures"],
+            "fixture_profiles": result["profiles"],
+        }
+        self.assertEqual(compile_config(**read_config(stored)), result)
+        stored["fixtures"][0]["patch"] = None
+        unpatched = compile_config(**read_config(stored))
+        self.assertEqual(unpatched["patches"], [])
+        self.assertEqual(
+            unpatched["fixtures"][0]["custom_channels"], custom["custom_channels"]
+        )
+
+    def test_custom_and_profile_patches_coexist_without_changing_profile_behavior(self):
+        custom = {
+            **fixture(1, "hsl", 0),
+            "channel_mode": "custom",
+            "custom_channels": {"dimmer": 1, "cct": 32},
+        }
+        regular = fixture(2, "cct", 0, 30, {"dimmer": 1})
+        result = compile_config([custom, regular], [])
+        self.assertEqual(result["patches"][1]["channels"], {"dimmer": 1, "cct": 31})
+        self.assertEqual(result["sharing"][0]["address"], 1)
+        self.assertNotIn("channel_mode", result["fixtures"][1])
+        with self.assertRaisesRegex(PatchError, "Fully custom"):
+            auto_patch([custom, regular], [], [1, 2], 0, 50)
+        moved = auto_patch([custom, regular], [], [2], 0, 31)
+        self.assertEqual(moved["patches"][0]["channels"], custom["custom_channels"])
+        self.assertEqual(moved["fixtures"][1]["patch"]["address"], 33)
+
+    def test_custom_mapping_validates_parameters_and_switching_back_uses_profile(self):
+        custom = {
+            **fixture(1, "cct", 0, 30, {"dimmer": 1}),
+            "channel_mode": "custom",
+            "custom_channels": {"cct": 512},
+        }
+        self.assertEqual(
+            compile_config([custom], [])["patches"][0]["channels"], {"cct": 512}
+        )
+        custom.pop("channel_mode")
+        custom.pop("custom_channels")
+        self.assertEqual(
+            compile_config([custom], [])["patches"][0]["channels"],
+            {"dimmer": 1, "cct": 31},
+        )
+        for channels in (
+            {},
+            {"hue": 1},
+            {"dimmer": 0},
+            {"dimmer": 513},
+            {"dimmer": True},
+            {"dimmer": 1.5},
+            {"red": 1},
+            {"dimmer": 1, "cct": 1},
+            {"color_mode": 1},
+            {"cct": 1, "hue": 2, "saturation": 3, "lightness": 4},
+        ):
+            with self.subTest(channels=channels), self.assertRaises(PatchError):
+                compile_config(
+                    [{**custom, "channel_mode": "custom", "custom_channels": channels}],
+                    [],
+                )
+        with self.assertRaises(PatchError):
+            compile_config([{**custom, "channel_mode": "unknown"}], [])
+
     def test_sparse_and_shared_legacy_addresses_migrate_without_repatching(self):
         options = {
             "patches": [
@@ -300,6 +374,30 @@ class PatchAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.entry.options, self.original)
         self.assertEqual(self.saved, [])
         self.assertEqual(self.services.calls, [])
+
+    async def test_custom_save_reload_and_capability_warnings_use_actual_channels(self):
+        draft = self.draft()
+        target = draft["fixtures"][0]
+        target["channel_mode"] = "custom"
+        target["custom_channels"] = {"hue": 20, "saturation": 31, "lightness": 42}
+        self.states["light.fixture_1"].attributes["supported_color_modes"] = [
+            "color_temp"
+        ]
+        result = self.request("preview", **draft)
+        self.assertTrue(result["success"])
+        self.assertTrue(
+            any("color support" in item for item in result["result"]["warnings"])
+        )
+        self.assertEqual(self.entry.options, self.original)
+        saved = self.request("save", **draft)
+        self.assertTrue(saved["success"])
+        reloaded = self.request("get")["result"]
+        self.assertEqual(
+            reloaded["fixtures"][0]["custom_channels"], target["custom_channels"]
+        )
+        self.assertEqual(reloaded["patches"][0]["channels"], target["custom_channels"])
+        self.assertEqual(self.entry.options["sender_ip"], self.original["sender_ip"])
+        self.assertEqual(self.receiver._patches[0].channels, target["custom_channels"])
 
     async def test_save_is_atomic_preserves_receiver_settings_and_drives_compiled_addresses(
         self,

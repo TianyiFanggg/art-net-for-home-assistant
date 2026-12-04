@@ -8,7 +8,15 @@
 
 Patch Art-Net DMX channels directly to existing Home Assistant lights and light groups. The integration receives Art-Net over your local network. It was tested on Home Assistant Core 2026.11.0 and can be installed on Home Assistant Green.
 
-## Update to 0.6.5
+## Update to 0.6.6
+
+Patch settings now have a separate **Channel assignment** selector: **Start address + overrides** (the existing workflow) or **Fully custom**. It is separate from the mode/profile dropdown. Update the integration, restart Home Assistant, and refresh the browser.
+
+In **Add lights**, choose **Fully custom**, select the lights and universe, and enter each light's absolute channels. Use 0 to disable a parameter. For existing lights, use **Patch options → Edit channels** to change the assignment method or edit channels. **Patch / Apply to draft → Save patches** keeps the existing preview and save workflow. Cancel leaves the draft unchanged.
+
+Fully custom assignments are independent of profile offsets and start addresses, can use nonconsecutive channels, and persist across reloads and unpatching. H/S/L must still be assigned together; Color Mode is required only when using both CCT and HSL. Sharing channels across lights still requires acknowledgement in the preview. Auto-patch refuses selected fully custom fixtures so it cannot silently overwrite their manual addresses; edit them in Patch options or switch them back first. Existing start-address patches and their overrides are unchanged.
+
+## Changes in 0.6.5
 
 New logo (3c "Full Universe"): a 5×5 channel grid where the assigned channels (blue) form a house, with one shared channel in amber. The bundled `brand/` icons for light and dark themes are replaced; no DMX or patch behaviour changed. Update the integration and restart Home Assistant to load the new icons. The source SVGs are in `docs/branding/`.
 

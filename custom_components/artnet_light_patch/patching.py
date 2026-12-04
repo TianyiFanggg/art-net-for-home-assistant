@@ -180,6 +180,9 @@ def compile_config(fixtures: Any, profiles: Any) -> dict:
         profile = by_profile.get(data.get("profile_id"))
         if profile is None:
             raise PatchError(f"{label}: its profile is missing from the library.")
+        channel_mode = data.get("channel_mode", "profile")
+        if channel_mode not in ("profile", "custom"):
+            raise PatchError(f"{label}: choose a valid channel assignment method.")
         fixture = {
             "fixture_id": fixture_id,
             "name": name.strip(),
@@ -187,6 +190,11 @@ def compile_config(fixtures: Any, profiles: Any) -> dict:
             "profile_id": profile["id"],
             "patch": None,
         }
+        if channel_mode == "custom":
+            fixture["channel_mode"] = "custom"
+            fixture["custom_channels"] = channel_layout(
+                data.get("custom_channels"), label
+            )
         channels = {}
         patch_data = data.get("patch")
         if patch_data is not None:
@@ -206,12 +214,16 @@ def compile_config(fixtures: Any, profiles: Any) -> dict:
                 raise PatchError(
                     f"{label}: an override refers to a parameter outside its profile."
                 )
-            channels = channel_layout(
-                {
-                    parameter: overrides.get(parameter, address + offset - 1)
-                    for parameter, offset in profile["channels"].items()
-                },
-                label,
+            channels = (
+                fixture["custom_channels"]
+                if channel_mode == "custom"
+                else channel_layout(
+                    {
+                        parameter: overrides.get(parameter, address + offset - 1)
+                        for parameter, offset in profile["channels"].items()
+                    },
+                    label,
+                )
             )
             fixture["patch"] = {
                 "universe": universe,
@@ -233,8 +245,16 @@ def compile_config(fixtures: Any, profiles: Any) -> dict:
         expanded.append(
             {
                 **fixture,
-                "profile_name": profile["name"],
-                "footprint": max(profile["channels"].values()),
+                "profile_name": "Fully custom"
+                if channel_mode == "custom"
+                else profile["name"],
+                "footprint": (
+                    max(fixture["custom_channels"].values())
+                    - min(fixture["custom_channels"].values())
+                    + 1
+                    if channel_mode == "custom"
+                    else max(profile["channels"].values())
+                ),
                 "channels": channels,
             }
         )
@@ -291,6 +311,11 @@ def auto_patch(
     by_id = {fixture["fixture_id"]: fixture for fixture in compiled["expanded"]}
     if set(fixture_ids) - by_id.keys():
         raise PatchError("A selected fixture no longer exists.")
+    if any(by_id[key].get("channel_mode") == "custom" for key in fixture_ids):
+        raise PatchError(
+            "Fully custom fixtures use absolute channels. Edit them in Patch options, "
+            "or switch to Start address + overrides before auto-patching."
+        )
     occupied = {
         (fixture["patch"]["universe"], channel)
         for fixture in compiled["expanded"]

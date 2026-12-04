@@ -44,7 +44,7 @@ def describe(hass: HomeAssistant, options: dict, compiled: dict) -> dict:
         profile = next(
             item for item in compiled["library"] if item["id"] == fixture["profile_id"]
         )
-        parameters = profile["channels"]
+        parameters = fixture.get("custom_channels", profile["channels"])
         modes = set(state.attributes.get("supported_color_modes") or [])
         if "dimmer" in parameters and not modes.difference({"unknown", "onoff"}):
             warnings.append(f"{label}: the entity does not report brightness support.")

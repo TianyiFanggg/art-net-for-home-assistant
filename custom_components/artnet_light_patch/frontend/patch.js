@@ -278,7 +278,7 @@ class ArtNetPatchManager extends HTMLElement {
           <button id="unpatch">Unpatch selected</button><button id="remove" class="danger">Remove selected</button>
           <input id="filter" type="search" aria-label="Filter fixtures" placeholder="Find a fixture, entity, or ID"></div>
           <div class="card"><div class="scroll"><table id="fixtures"><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select visible fixtures"></th>
-            <th>Fixture ID</th><th>Name / HA target</th><th>Profile / channels</th><th>Status</th><th>Universe</th><th>Start address</th><th>Parameter overrides</th>
+            <th>Fixture ID</th><th>Name / HA target</th><th>Profile / channels</th><th>Status</th><th>Universe</th><th>Start address</th><th>Patch options</th>
           </tr></thead><tbody></tbody></table></div><div id="empty" class="empty" hidden>No fixtures. Add lights to your fixture book.</div></div>
           <p class="note">Edit a draft, preview the complete patch, then save. Unpatching keeps the fixture and its profile in the book.</p></section>
         <section id="tab-library" hidden><div class="toolbar"><h2>Reusable parameter layouts</h2><button id="new-profile">Create profile</button></div>
@@ -338,7 +338,17 @@ class ArtNetPatchManager extends HTMLElement {
     select.value = value;
     return select;
   }
+  _assignmentSelect(value = "profile") {
+    const select = node("select");
+    select.setAttribute("aria-label", "Channel assignment");
+    for (const [key, label] of [["profile", "Start address + overrides"], ["custom", "Fully custom"]]) {
+      const option = node("option", label); option.value = key; select.append(option);
+    }
+    select.value = value;
+    return select;
+  }
   _effective(fixture) {
+    if (fixture.channel_mode === "custom") return {...fixture, channels:fixture.patch ? {...fixture.custom_channels} : {}};
     const profile = this._profile(fixture.profile_id);
     return {
       ...fixture, channels:fixture.patch && profile ? Object.fromEntries(Object.entries(profile.channels).map(([key, offset]) =>
@@ -404,6 +414,7 @@ class ArtNetPatchManager extends HTMLElement {
       });
       cells[2].append(name, node("div"), entity);
       const profile = this._profileSelect(fixture.profile_id); profile.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " profile");
+      profile.disabled = fixture.channel_mode === "custom";
       profile.onchange = () => {
         fixture.profile_id = profile.value;
         if (fixture.patch) fixture.patch.overrides = Object.fromEntries(Object.entries(fixture.patch.overrides || {})
@@ -415,7 +426,7 @@ class ArtNetPatchManager extends HTMLElement {
       const universe = numberInput(fixture.patch?.universe ?? 0, 0, 32767);
       const address = numberInput(fixture.patch?.address ?? 1, 1, 512);
       for (const [key, input] of [["universe",universe],["address",address]]) {
-        input.disabled = !fixture.patch;
+        input.disabled = !fixture.patch || (key === "address" && fixture.channel_mode === "custom");
         input.setAttribute("aria-label", "Fixture " + fixture.fixture_id + " " + key);
         input.onchange = () => {
           fixture.patch[key] = Number(input.value);
@@ -424,8 +435,8 @@ class ArtNetPatchManager extends HTMLElement {
         };
       }
       cells[5].append(universe); cells[6].append(address);
-      const overrides = button("Edit channels", () => this._overrideDialog(fixture)); overrides.disabled = !fixture.patch;
-      cells[7].append(overrides, node("div", Object.keys(fixture.patch?.overrides || {}).length + " overrides", "note"));
+      const overrides = button("Edit channels", () => this._overrideDialog(fixture));
+      cells[7].append(overrides, node("div", fixture.channel_mode === "custom" ? "Fully custom" : Object.keys(fixture.patch?.overrides || {}).length + " overrides", "note"));
       body.append(tr);
     }
     this.shadowRoot.querySelector("#empty").hidden = visible.length > 0;
@@ -518,6 +529,7 @@ class ArtNetPatchManager extends HTMLElement {
     await ensureHASelectors();
     const dialog = this._dialog("Add lights and patch channels");
     dialog.classList.add("add-patch");
+    const assignment = this._assignmentSelect();
     const profile = this._profileSelect("hsl"); profile.setAttribute("aria-label", "New fixture profile");
     const universe = numberInput(0,0,32767); const address = numberInput(1,1,512); const gap = numberInput(0,0,511);
     universe.setAttribute("aria-label","New lights universe"); address.setAttribute("aria-label","New lights start address"); gap.setAttribute("aria-label","New lights address gap");
@@ -535,15 +547,21 @@ class ArtNetPatchManager extends HTMLElement {
     const selection = node("p", "Choose lights using Home Assistant's target selector.", "note");
     selection.id = "target-selection";
     const existing = new Set(this._fixtures.map((fixture) => fixture.entity_id));
+    const customDrafts = new Map();
     let picked = []; let generation = 0; let allocationGeneration = 0;
     let pending = null; let pendingIds = [];
     const channels = node("div",null,"scroll"); channels.id = "add-channels"; channels.hidden = true;
     const allocationStatus = node("p","","note"); allocationStatus.id = "add-allocation-status";
     const knownLights = new Set(this._entities.map((entity) => entity.entity_id));
-    dialog.append(picker, selection, allocationFields, field("Allocation",strategy), allocationStatus, channels, node("p",
-      "Patch adds these lights to the draft. Use Save patches to activate them. Changing the mode or allocation resets channel edits.", "note"));
+    const hint = node("p", "", "note");
+    dialog.append(picker, selection, field("Channel assignment", assignment), allocationFields, field("Allocation",strategy), allocationStatus, channels, hint);
     const prepare = async () => {
       const current = ++allocationGeneration;
+      const isCustom = assignment.value === "custom";
+      for (const input of [profile,address,gap,strategy]) input.disabled = isCustom;
+      hint.textContent = isCustom
+        ? "Enter absolute channels (1–512); 0 disables a parameter. H, S and L must be assigned together. Color Mode is required only when using both CCT and HSL. Save patches activates the draft."
+        : "Patch adds these lights to the draft. Use Save patches to activate them. Changing the mode or allocation resets channel edits.";
       pending = null; pendingIds = []; patchButton.disabled = true; channels.hidden = true;
       dialog.querySelector(".dialog-error")?.remove();
       allocationStatus.classList.remove("error"); allocationStatus.textContent = "";
@@ -554,6 +572,37 @@ class ArtNetPatchManager extends HTMLElement {
       const additions = picked.map((entityId,index) => ({
         fixture_id:ids[index],name:"",entity_id:entityId,profile_id:profile.value,patch:null,
       }));
+      if (isCustom) {
+        for (const fixture of additions) {
+          fixture.channel_mode = "custom";
+          fixture.custom_channels = {...(customDrafts.get(fixture.entity_id) || {})};
+          fixture.patch = {universe:Number(universe.value), address:1, overrides:{}};
+        }
+        pending = [...clone(this._fixtures), ...additions]; pendingIds = ids;
+        const table = node("table"); const head = node("thead"); const header = node("tr");
+        header.append(node("th","Light"), ...Object.values(PARAMETERS).map((label)=>node("th",label)));
+        head.append(header); table.append(head);
+        const body = node("tbody");
+        for (const fixture of additions) {
+          const row = node("tr"); row.append(node("td",this._fixtureName(fixture),"light"));
+          for (const [key,label] of Object.entries(PARAMETERS)) {
+            const input = numberInput(fixture.custom_channels[key] || 0,0,512);
+            input.setAttribute("aria-label",fixture.entity_id+" "+label+" channel");
+            input.oninput = () => {
+              const value = Number(input.value);
+              if (value === 0) delete fixture.custom_channels[key]; else fixture.custom_channels[key] = value;
+              customDrafts.set(fixture.entity_id, {...fixture.custom_channels});
+              dialog.querySelector(".dialog-error")?.remove();
+            };
+            const cell = node("td"); cell.append(input); row.append(cell);
+          }
+          body.append(row);
+        }
+        table.append(body); channels.replaceChildren(table); channels.hidden = false;
+        allocationStatus.textContent = "Fully custom · each light uses exactly the channels you enter.";
+        patchButton.disabled = false;
+        return;
+      }
       try {
         const result = await this._request("auto",{
           fixtures:[...clone(this._fixtures),...additions],
@@ -594,7 +643,7 @@ class ArtNetPatchManager extends HTMLElement {
         allocationStatus.textContent = error.message || String(error); allocationStatus.classList.add("error");
       }
     };
-    for (const input of [profile,universe,address,gap,strategy]) input.onchange = prepare;
+    for (const input of [assignment,profile,universe,address,gap,strategy]) input.onchange = prepare;
     picker.addEventListener("value-changed", async (event) => {
       event.stopPropagation();
       const current = ++generation;
@@ -636,6 +685,7 @@ class ArtNetPatchManager extends HTMLElement {
     }));
     const patchButton = dialog.querySelector(".actions .primary");
     patchButton.disabled = true;
+    await prepare();
   }
   _allocateDialog() {
     const dialog = this._dialog("Auto-patch " + this._selected.size + " fixtures");
@@ -655,19 +705,54 @@ class ArtNetPatchManager extends HTMLElement {
     }));
   }
   _overrideDialog(fixture) {
-    const dialog = this._dialog("Fixture #" + fixture.fixture_id + " · channel overrides");
-    dialog.append(node("p","Use 0 to inherit the profile offset. Absolute addresses allow individual parameters to share channels with other fixtures.", "note"));
-    const fields = node("div",null,"fields"); const inputs = {};
-    for (const [key,offset] of Object.entries(this._profile(fixture.profile_id).channels)) {
-      const input = numberInput(fixture.patch.overrides?.[key] || 0,0,512);
-      input.setAttribute("aria-label",PARAMETERS[key]+" override");
-      inputs[key]=input; fields.append(field(PARAMETERS[key]+" · default CH "+(fixture.patch.address+offset-1),input));
-    }
-    dialog.append(fields);
-    this._dialogActions(dialog,"Apply to draft",() => {
-      fixture.patch.overrides = Object.fromEntries(Object.entries(inputs).filter(([,input]) => Number(input.value)!==0).map(([key,input])=>[key,Number(input.value)]));
-      dialog.close(); this._markDirty(); this._render();
-    });
+    const dialog = this._dialog("Fixture #" + fixture.fixture_id + " · Patch options");
+    const assignment = this._assignmentSelect(fixture.channel_mode || "profile");
+    const universe = numberInput(fixture.patch?.universe ?? 0,0,32767);
+    universe.setAttribute("aria-label", "Patch universe");
+    const address = numberInput(fixture.patch?.address ?? 1,1,512);
+    address.setAttribute("aria-label", "Patch start address");
+    const heading = node("div",null,"fields");
+    heading.append(field("Channel assignment",assignment),field("Universe (zero-based)",universe),field("Start address",address));
+    const hint = node("p","","note");
+    const fields = node("div",null,"fields");
+    let inputs = {};
+    const drafts = {
+      profile:{...fixture.patch?.overrides},
+      custom:{...(fixture.custom_channels || this._effective(fixture).channels)},
+    };
+    const render = () => {
+      const isCustom = assignment.value === "custom";
+      address.disabled = isCustom;
+      hint.textContent = isCustom
+        ? "Absolute channels: 1–512. Use 0 to disable a parameter. H, S and L must be assigned together; Color Mode is required only for CCT / HSL switching."
+        : "Use 0 to inherit the profile offset. Enter an absolute channel to override it.";
+      fields.replaceChildren(); inputs = {};
+      const parameters = isCustom ? PARAMETERS : this._profile(fixture.profile_id).channels;
+      for (const key of Object.keys(parameters)) {
+        const input = numberInput(drafts[assignment.value][key] || 0,0,512);
+        input.setAttribute("aria-label",PARAMETERS[key]+(isCustom ? " channel" : " override"));
+        input.oninput = () => { drafts[assignment.value][key] = Number(input.value); };
+        inputs[key] = input;
+        const label = PARAMETERS[key] + (isCustom ? "" : " · default CH " + (Number(address.value) + parameters[key] - 1));
+        fields.append(field(label,input));
+      }
+    };
+    assignment.onchange = render; address.onchange = render;
+    dialog.append(heading,hint,fields); render();
+    this._dialogActions(dialog,"Apply to draft",() => this._run(async () => {
+      const fixtures = clone(this._fixtures);
+      const target = fixtures.find((item) => item.fixture_id === fixture.fixture_id);
+      const values = Object.fromEntries(Object.entries(inputs).map(([key,input]) => [key,Number(input.value)]).filter(([,value]) => value !== 0));
+      target.patch = {universe:Number(universe.value),address:Number(address.value),overrides:{...fixture.patch?.overrides}};
+      if (assignment.value === "custom") {
+        target.channel_mode = "custom"; target.custom_channels = values;
+      } else {
+        delete target.channel_mode; delete target.custom_channels;
+        target.patch.overrides = values;
+      }
+      const result = await this._request("preview",{fixtures});
+      dialog.close(); this._dirty = true; this._applyPreview(result);
+    }));
   }
   _profileDialog(profile = null) {
     const dialog = this._dialog(profile ? "Edit profile" : "Create profile");
